@@ -3,11 +3,14 @@ import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
 import type { DependencyEdge, DependencyGraph, DependencyNode } from "@cds-visualiser/shared";
 import { joinTypeLabel, KIND_LABEL, relationshipKindLabel, STATUS_LABEL } from "./format";
 import { buildFlow } from "./graph-layout";
+import type { ViewState } from "./view-model";
 
 export interface ExportHtmlOptions {
   graph: DependencyGraph;
   element: HTMLElement;
-  showAssociations: boolean;
+  viewState?: ViewState;
+  /** Legacy fallback for callers that only know the association toggle. */
+  showAssociations?: boolean;
   systemKey?: string;
   fixtureMode?: boolean;
 }
@@ -18,8 +21,8 @@ export interface ExportHtmlOptions {
  * of nodes, relationships, and diagnostics.
  */
 export async function exportGraphHtml(options: ExportHtmlOptions): Promise<string> {
-  const { graph, element, showAssociations, systemKey, fixtureMode } = options;
-  const image = await captureGraph(element, graph, showAssociations);
+  const { graph, element, viewState, showAssociations, systemKey, fixtureMode } = options;
+  const image = await captureGraph(element, graph, viewState, showAssociations);
   const html = renderHtml(graph, image, systemKey, fixtureMode);
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -35,15 +38,26 @@ export async function exportGraphHtml(options: ExportHtmlOptions): Promise<strin
 async function captureGraph(
   element: HTMLElement,
   graph: DependencyGraph,
-  showAssociations: boolean,
+  viewState?: ViewState,
+  showAssociations?: boolean,
 ): Promise<string> {
   const viewport = element.querySelector(".react-flow__viewport") as HTMLElement | null;
-  const nodes = buildFlow(graph, { showAssociations }).nodes;
+  const flow = viewState
+    ? await buildFlow(graph, {
+        associationMode: viewState.associationMode,
+        expanded: viewState.expanded,
+        removed: viewState.removed,
+        roots: viewState.roots,
+        collapsedClusterIds: viewState.collapsedClusters,
+        pinnedPositions: viewState.pinned,
+      })
+    : await buildFlow(graph, { showAssociations: showAssociations ?? true });
+  const nodes = flow.nodes;
 
   if (viewport && nodes.length > 0) {
     const bounds = getNodesBounds(nodes);
-    const imageWidth = Math.min(6000, Math.max(1200, Math.ceil(bounds.width + 160)));
-    const imageHeight = Math.min(4000, Math.max(800, Math.ceil(bounds.height + 160)));
+    const imageWidth = Math.min(12000, Math.max(1200, Math.ceil(bounds.width + 160)));
+    const imageHeight = Math.min(12000, Math.max(800, Math.ceil(bounds.height + 160)));
     const view = getViewportForBounds(bounds, imageWidth, imageHeight, 0.05, 2, 0.1);
     const pixelRatio = imageWidth * imageHeight > 4_000_000 ? 1 : 2;
 

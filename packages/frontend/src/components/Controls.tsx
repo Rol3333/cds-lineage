@@ -1,17 +1,24 @@
 import { useState, type FormEvent } from "react";
 import { DEFAULT_MAX_DEPTH } from "@cds-visualiser/shared";
+import type { AssociationMode } from "../view-model";
 
 interface ControlsProps {
   loading: boolean;
-  showAssociations: boolean;
-  onToggleAssociations: (value: boolean) => void;
+  associationMode: AssociationMode;
+  onModeChange: (mode: AssociationMode) => void;
   onAnalyze: (name: string, maxDepth: number) => void;
 }
 
+const MODE_LABEL: Record<AssociationMode, string> = {
+  all: "All associations",
+  used: "Used associations",
+  firstLevel: "First level only",
+};
+
 export default function Controls({
   loading,
-  showAssociations,
-  onToggleAssociations,
+  associationMode,
+  onModeChange,
   onAnalyze,
 }: ControlsProps) {
   const [name, setName] = useState("");
@@ -45,22 +52,38 @@ export default function Controls({
           ))}
         </select>
       </label>
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          checked={showAssociations}
-          onChange={(e) => onToggleAssociations(e.target.checked)}
-        />
-        Show CDS associations
+      <label
+        title={
+          associationMode === "used"
+            ? "Uses the per-view usedInProjection flag. In the reference graph 222 of 225 associations are flagged used, so this mode changes little until root-relative path usage is available."
+            : undefined
+        }
+      >
+        Association mode
+        <select
+          value={associationMode}
+          onChange={(e) => onModeChange(e.target.value as AssociationMode)}
+          title={
+            associationMode === "used"
+              ? "Uses the per-view usedInProjection flag; this is not yet root-relative usage."
+              : undefined
+          }
+        >
+          {(Object.keys(MODE_LABEL) as AssociationMode[]).map((mode) => (
+            <option key={mode} value={mode}>
+              {MODE_LABEL[mode]}
+            </option>
+          ))}
+        </select>
       </label>
       <button type="submit" className="primary" disabled={loading || !name.trim()}>
         {loading ? "Analysing…" : "Analyse dependencies"}
       </button>
       <p className="hint">
         Resolves objects through SAP repository search, reads the typed source, and renders the
-        dependency graph. Results are cached in the local repository; depth is capped at 4 to keep
-        SAP load bounded. Root sits at the top; dependencies appear below. Relationship labels appear
-        on hover or selection.
+        dependency graph left-to-right. Results are cached locally; depth is capped at 4. Root is
+        on the left and source tables end on the right. Relationship labels appear on hover or
+        selection.
       </p>
     </form>
   );

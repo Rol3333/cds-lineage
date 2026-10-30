@@ -13,7 +13,7 @@
     "repo:rebuild": "tsx src/repository/rebuild-cli.ts"
   },
   "dependencies": {
-    "@abapify/acds": "^0.4.23",
+    "@abapify/acds": "^0.4.27",
     "@cds-visualiser/shared": "0.1.0",
     "cors": "^2.8.6",
     "express": "^5.3.0",

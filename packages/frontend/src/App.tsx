@@ -1,5 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
-import type { AnalyzeResult } from "@cds-visualiser/shared";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { DEFAULT_MAX_DEPTH, type AnalyzeResult } from "@cds-visualiser/shared";
+import {
+  classifyGraph,
+  clearPins,
+  collapseNode,
+  createDefaultViewState,
+  createEmptyViewState,
+  expandAllBelow,
+  expandNode,
+  mergeAnalyzeResults,
+  pinNode,
+  removeNode,
+  resetView,
+  restoreNodes,
+  shortestBackbonePath,
+  toggleCluster,
+  type AssociationMode,
+  type MergedEdge,
+  type TracePath,
+  type ViewState,
+} from "./view-model";
 import { analyzeCds, fetchHealth, type Health } from "./api";
 import DetailsPanel from "./components/DetailsPanel";
 import ErrorsPanel from "./components/ErrorsPanel";
@@ -8,16 +28,72 @@ import MainPanel from "./components/MainPanel";
 import { exportGraphHtml } from "./export-html";
 
 type SidebarTab = "main" | "details" | "errors";
-type Selection = { type: "node" | "edge"; id: string } | null;
+
+function missingDependencies(
+  result: AnalyzeResult | null,
+  nodeId: string,
+): string[] {
+  if (!result) return [];
+  const node = result.graph.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) return [];
+  const known = new Set(result.graph.nodes.map((candidate) => candidate.id));
+  return node.dependencies.filter((dependency) => !known.has(dependency));
+}
+
+function limitMessage(
+  name: string,
+  result: AnalyzeResult,
+  depth: number,
+): string | null {
+  const notExpanded = result.graph.nodes.filter(
+    (node) => node.status === "not-expanded" || node.errorCode === "max-depth",
+  ).length;
+  const messages: string[] = [];
+  if (result.truncated && result.limitReached === "max-objects") {
+    messages.push(
+      `Analysis of ${name} reached the object limit. Some dependencies are not loaded.`,
+    );
+  } else if (result.truncated) {
+    messages.push(
+      `Analysis of ${name} was truncated before all dependencies were loaded.`,
+    );
+  }
+  if (notExpanded > 0) {
+    messages.push(
+      `${notExpanded} ${
+        notExpanded === 1 ? "dependency was" : "dependencies were"
+      } not expanded at the depth cap (${depth}).`,
+    );
+  }
+  return messages.length > 0 ? messages.join(" ") : null;
+}
+
+function traceFromRoots(
+  graph: AnalyzeResult["graph"],
+  roots: readonly string[],
+  targetId: string,
+): TracePath | null {
+  const classified = classifyGraph(graph);
+  let best: TracePath | null = null;
+  for (const root of roots) {
+    const path = shortestBackbonePath(classified, root, targetId);
+    if (path.nodes.size === 0) continue;
+    if (!best || path.nodes.size < best.nodes.size) best = path;
+  }
+  return best;
+}
 
 export default function App() {
   const [result, setResult] = useState<AnalyzeResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selection, setSelection] = useState<Selection>(null);
+  const [viewState, setViewState] = useState<ViewState>(createEmptyViewState);
+  const [lastRemoved, setLastRemoved] = useState<string | null>(null);
+  const [viewMessage, setViewMessage] = useState<string | null>(null);
+  const [analysisDepth, setAnalysisDepth] = useState(DEFAULT_MAX_DEPTH);
   const [activeTab, setActiveTab] = useState<SidebarTab>("main");
-  const [showAssociations, setShowAssociations] = useState(true);
+  const [viewEdges, setViewEdges] = useState<MergedEdge[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
 
   useEffect(() => {
@@ -29,44 +105,253 @@ export default function App() {
   const handleAnalyze = useCallback(async (name: string, maxDepth: number) => {
     setLoading(true);
     setError(null);
-    setSelection(null);
+    setViewMessage(null);
+    setLastRemoved(null);
+    setViewEdges([]);
+    setAnalysisDepth(maxDepth);
     try {
       const res = await analyzeCds({ name, maxDepth });
       setResult(res);
+      setViewMessage(limitMessage(name, res, maxDepth));
       if (res.graph.nodes.length > 0) {
-        setSelection({ type: "node", id: res.graph.rootId });
+        setViewState({
+          ...createDefaultViewState(res.graph),
+          selectedNodeId: res.graph.rootId,
+        });
         setActiveTab("details");
+      } else {
+        setViewState(createDefaultViewState(res.graph));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setResult(null);
+      setViewState(createEmptyViewState());
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const handleMakeRoot = useCallback(
+    async (id: string) => {
+      if (!result || loading) return;
+      setLoading(true);
+      setError(null);
+      setViewMessage(null);
+      setViewEdges([]);
+      try {
+        const res = await analyzeCds({ name: id, maxDepth: analysisDepth });
+        setResult(res);
+        setViewState({
+          ...createDefaultViewState(res.graph),
+          selectedNodeId: res.graph.rootId,
+        });
+        setLastRemoved(null);
+        setActiveTab("details");
+        setViewMessage(limitMessage(id, res, analysisDepth));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [analysisDepth, loading, result],
+  );
+
+  const handleAddRoot = useCallback(
+    async (id: string) => {
+      if (!result || loading) return;
+      if (viewState.roots.includes(id)) {
+        setViewMessage(`${id} is already a root in this view.`);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      setViewMessage(null);
+      try {
+        const res = await analyzeCds({ name: id, maxDepth: analysisDepth });
+        if (res.graph.nodes.length === 0) {
+          setViewMessage(`No graph was returned for ${id}.`);
+          return;
+        }
+        setResult((current) =>
+          current ? mergeAnalyzeResults(current, res) : res,
+        );
+        setViewState((state) => ({
+          ...state,
+          roots: [...state.roots, res.graph.rootId],
+          selectedNodeId: res.graph.rootId,
+          selectedEdgeId: null,
+          traceNodeId: null,
+        }));
+        setActiveTab("details");
+        setViewMessage(limitMessage(id, res, analysisDepth));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [analysisDepth, loading, result, viewState.roots],
+  );
+
   const handleSelectNode = useCallback((id: string) => {
-    setSelection({ type: "node", id });
+    setViewState((state) => ({
+      ...state,
+      selectedNodeId: id,
+      selectedEdgeId: null,
+      traceNodeId: null,
+    }));
     setActiveTab("details");
   }, []);
 
   const handleSelectEdge = useCallback((id: string) => {
-    setSelection({ type: "edge", id });
+    setViewState((state) => ({
+      ...state,
+      selectedNodeId: null,
+      selectedEdgeId: id,
+      traceNodeId: null,
+    }));
     setActiveTab("details");
   }, []);
 
-  const handleClearSelection = useCallback(() => setSelection(null), []);
+  const handleClearSelection = useCallback(() => {
+    setViewState((state) => ({
+      ...state,
+      selectedNodeId: null,
+      selectedEdgeId: null,
+      traceNodeId: null,
+    }));
+  }, []);
+
+  const handleModeChange = useCallback((associationMode: AssociationMode) => {
+    setViewState((state) => ({ ...state, associationMode }));
+    setViewMessage(null);
+  }, []);
+
+  const handleExpandNode = useCallback(
+    (id: string) => {
+      const missing = missingDependencies(result, id);
+      const node = result?.graph.nodes.find((candidate) => candidate.id === id);
+      if (missing.length > 0) {
+        setViewMessage(
+          `Dependencies not loaded: ${missing.slice(0, 4).join(", ")}${
+            missing.length > 4 ? ` and ${missing.length - 4} more` : ""
+          }. Run a deeper analysis or load them from SAP.`,
+        );
+      } else if (node?.expandable && node.dependencies.length === 0) {
+        setViewMessage(
+          "No loaded dependencies to expand. Run a deeper analysis or load the object from SAP.",
+        );
+      } else {
+        setViewMessage(null);
+      }
+      setViewState((state) => expandNode(state, id));
+    },
+    [result],
+  );
+
+  const handleExpandAll = useCallback(
+    (id: string) => {
+      const missing = missingDependencies(result, id);
+      if (missing.length > 0) {
+        setViewMessage(
+          `Some descendants are not loaded (${missing.length}). Run a deeper analysis or load them from SAP.`,
+        );
+      } else {
+        setViewMessage(null);
+      }
+      if (result) {
+        setViewState((state) => expandAllBelow(state, result.graph, id));
+      }
+    },
+    [result],
+  );
+
+  const handleCollapseNode = useCallback((id: string) => {
+    setViewState((state) => collapseNode(state, id));
+    setViewMessage(null);
+  }, []);
+
+  const handleRemoveNode = useCallback((id: string) => {
+    setViewState((state) => removeNode(state, id));
+    setLastRemoved(id);
+    setViewMessage(`Removed ${id}. Use Restore last removed to undo.`);
+  }, []);
+
+  const handleRestoreRemoved = useCallback(() => {
+    if (!lastRemoved) return;
+    setViewState((state) => restoreNodes(state, [lastRemoved]));
+    setViewMessage(`Restored ${lastRemoved}.`);
+    setLastRemoved(null);
+  }, [lastRemoved]);
+
+  const handleResetView = useCallback(() => {
+    setViewState((state) => ({
+      ...resetView(state),
+      selectedNodeId: null,
+      selectedEdgeId: null,
+    }));
+    setLastRemoved(null);
+    setViewMessage(null);
+  }, []);
+
+  const handleRelayoutAll = useCallback(() => {
+    setViewState((state) => clearPins(state));
+    setViewMessage("Pins cleared. Re-layout queued.");
+  }, []);
+
+  const handlePinNode = useCallback(
+    (id: string, position: { x: number; y: number }) => {
+      setViewState((state) => pinNode(state, id, position));
+      setViewMessage(`Pinned ${id}. Use Re-layout all to clear pins.`);
+    },
+    [],
+  );
+
+  const handleToggleCluster = useCallback((clusterId: string) => {
+    setViewState((state) => toggleCluster(state, clusterId));
+  }, []);
+
+  const handleTracePath = useCallback(
+    (id: string) => {
+      if (!result) return;
+      const path = traceFromRoots(result.graph, viewState.roots, id);
+      if (!path || path.nodes.size === 0) {
+        setViewMessage(`No backbone path from the current roots to ${id}.`);
+        return;
+      }
+      setViewState((state) => ({
+        ...state,
+        selectedNodeId: id,
+        selectedEdgeId: null,
+        traceNodeId: state.traceNodeId === id ? null : id,
+      }));
+      setViewMessage(null);
+      setActiveTab("details");
+    },
+    [result, viewState.roots],
+  );
 
   const selectedNode =
-    result && selection?.type === "node"
-      ? result.graph.nodes.find((node) => node.id === selection.id) ?? null
+    result && viewState.selectedNodeId
+      ? result.graph.nodes.find((node) => node.id === viewState.selectedNodeId) ?? null
       : null;
   const selectedEdge =
-    result && selection?.type === "edge"
-      ? result.graph.edges.find((edge) => edge.id === selection.id) ?? null
+    result && viewState.selectedEdgeId
+      ? viewEdges.find((edge) => edge.id === viewState.selectedEdgeId) ??
+        viewEdges.find((edge) =>
+          edge.memberIds.includes(viewState.selectedEdgeId ?? ""),
+        ) ??
+        result.graph.edges.find((edge) => edge.id === viewState.selectedEdgeId) ??
+        null
       : null;
   const hasGraph = result != null && result.graph.nodes.length > 0;
   const issueCount = result?.graph.diagnostics?.length ?? 0;
+
+  const tracePath = useMemo(() => {
+    if (!result || !viewState.traceNodeId) return null;
+    return traceFromRoots(result.graph, viewState.roots, viewState.traceNodeId);
+  }, [result, viewState.roots, viewState.traceNodeId]);
 
   const handleSaveHtml = useCallback(async () => {
     if (!result || !hasGraph || exporting) return;
@@ -83,7 +368,7 @@ export default function App() {
       await exportGraphHtml({
         graph: result.graph,
         element,
-        showAssociations,
+        viewState,
         systemKey: health?.systemKey,
         fixtureMode: health?.fixtureMode,
       });
@@ -92,7 +377,7 @@ export default function App() {
     } finally {
       setExporting(false);
     }
-  }, [result, hasGraph, exporting, health, showAssociations]);
+  }, [result, hasGraph, exporting, health, viewState]);
 
   return (
     <div className="app">
@@ -149,8 +434,13 @@ export default function App() {
               <MainPanel
                 result={result}
                 loading={loading}
-                showAssociations={showAssociations}
-                onToggleAssociations={setShowAssociations}
+                viewState={viewState}
+                viewMessage={viewMessage}
+                lastRemoved={lastRemoved}
+                onModeChange={handleModeChange}
+                onRestoreRemoved={handleRestoreRemoved}
+                onResetView={handleResetView}
+                onRelayoutAll={handleRelayoutAll}
                 onAnalyze={handleAnalyze}
               />
             )}
@@ -160,6 +450,14 @@ export default function App() {
                 edge={selectedEdge}
                 graph={result?.graph ?? null}
                 onSelectNode={handleSelectNode}
+                onExpandNode={handleExpandNode}
+                onExpandAll={handleExpandAll}
+                onCollapseNode={handleCollapseNode}
+                onRemoveNode={handleRemoveNode}
+                onTracePath={handleTracePath}
+                onMakeRoot={handleMakeRoot}
+                onAddRoot={handleAddRoot}
+                busy={loading}
               />
             )}
             {activeTab === "errors" && <ErrorsPanel graph={result?.graph ?? null} />}
@@ -185,12 +483,14 @@ export default function App() {
           {hasGraph && result && (
             <GraphCanvas
               graph={result.graph}
-              showAssociations={showAssociations}
-              selectedNodeId={selection?.type === "node" ? selection.id : null}
-              selectedEdgeId={selection?.type === "edge" ? selection.id : null}
+              viewState={viewState}
+              tracePath={tracePath}
               onSelectNode={handleSelectNode}
               onSelectEdge={handleSelectEdge}
               onClearSelection={handleClearSelection}
+              onViewEdges={setViewEdges}
+              onPinNode={handlePinNode}
+              onToggleCluster={handleToggleCluster}
             />
           )}
         </main>

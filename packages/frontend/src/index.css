@@ -881,3 +881,364 @@ button.primary:disabled {
 .node-card.highlighted .react-flow__handle {
   background: #f59e0b;
 }
+
+/* --- Task 005: ELK layout canvas ---------------------------------------- */
+.graph-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.graph-loading {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* --- Task 005: chips, clusters, legend, merged edges --------------------- */
+.react-flow__node-chip,
+.react-flow__node-cluster {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.association-chip {
+  display: flex;
+  align-items: center;
+  width: 168px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.association-chip .chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.association-chip.selected,
+.cluster-chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.association-chip.highlighted,
+.association-cluster.highlighted {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3);
+}
+
+.association-chip.status-error {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.association-chip.status-warn,
+.association-chip.status-parse-error {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.association-cluster {
+  position: relative;
+  border: 1px solid #f59e0b;
+  border-radius: 10px;
+  background: #fffbeb;
+  box-shadow: 0 2px 8px rgba(120, 53, 15, 0.08);
+  overflow: hidden;
+}
+
+.association-cluster.selected {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+.cluster-header {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.45);
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cluster-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cluster-count {
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.cluster-grid {
+  position: static;
+}
+
+.cluster-chip {
+  position: absolute;
+  overflow: hidden;
+  padding: 0 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font-size: 11px;
+  line-height: 1;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cluster-chip:hover {
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.cluster-chip.status-error {
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.cluster-chip.status-warn,
+.cluster-chip.status-parse-error {
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.graph-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: 520px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  color: #475569;
+  font-size: 10px;
+}
+
+.legend-title {
+  font-weight: 700;
+  color: #334155;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.legend-line {
+  display: inline-block;
+  width: 24px;
+  height: 0;
+  border-top: 2px solid #64748b;
+}
+
+.legend-line.join {
+  border-top-color: #2563eb;
+}
+
+.legend-line.association {
+  border-top-style: dashed;
+  border-top-color: #8b5cf6;
+}
+
+.legend-line.unused {
+  border-top-style: dashed;
+  border-top-color: #94a3b8;
+}
+
+.legend-badge,
+.edge-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.edge-count-badge {
+  position: absolute;
+  z-index: 21;
+  pointer-events: none;
+  border: 1px solid #fff;
+  background: #475569;
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+}
+
+.edge-condition {
+  display: block;
+  max-width: 300px;
+  margin-top: 3px;
+  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.layout-error {
+  position: absolute;
+  z-index: 6;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(520px, calc(100% - 32px));
+  padding: 7px 12px;
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
+.merged-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.merged-item {
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.merged-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.merged-title .muted {
+  font-weight: 400;
+}
+
+/* --- Task 005: Phase 5 interactions -------------------------------------- */
+.view-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.view-actions button {
+  font-size: 11px;
+  padding: 5px 8px;
+}
+
+button.secondary.danger {
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+button.secondary.danger:hover:not(:disabled) {
+  border-color: #ef4444;
+  background: #fef2f2;
+}
+
+.view-message {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid #fcd34d;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.cluster-toggle {
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cluster-toggle:hover {
+  color: #78350f;
+}
+
+.node-card.faded,
+.association-chip.faded,
+.association-cluster.faded {
+  opacity: 0.16;
+}
+
+.node-card.focus-upstream {
+  border-color: #2563eb;
+}
+
+.node-card.focus-downstream {
+  border-color: #d97706;
+}
+
+.node-card.focus-both {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.22);
+}
+
+.node-card.traced,
+.association-chip.traced,
+.association-cluster.traced {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.4);
+}
+
+.react-flow__edge-path.traced {
+  filter: drop-shadow(0 0 2px rgba(37, 99, 235, 0.75));
+}

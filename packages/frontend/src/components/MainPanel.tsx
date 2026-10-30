@@ -1,32 +1,49 @@
 import type { AnalyzeResult } from "@cds-visualiser/shared";
+import type { AssociationMode, ViewState } from "../view-model";
 import Controls from "./Controls";
 
 interface MainPanelProps {
   result: AnalyzeResult | null;
   loading: boolean;
-  showAssociations: boolean;
-  onToggleAssociations: (value: boolean) => void;
+  viewState: ViewState;
+  viewMessage: string | null;
+  lastRemoved: string | null;
+  onModeChange: (mode: AssociationMode) => void;
+  onRestoreRemoved: () => void;
+  onResetView: () => void;
+  onRelayoutAll: () => void;
   onAnalyze: (name: string, maxDepth: number) => void;
 }
 
 export default function MainPanel({
   result,
   loading,
-  showAssociations,
-  onToggleAssociations,
+  viewState,
+  viewMessage,
+  lastRemoved,
+  onModeChange,
+  onRestoreRemoved,
+  onResetView,
+  onRelayoutAll,
   onAnalyze,
 }: MainPanelProps) {
   const graph = result?.graph;
   const errorCount = graph?.diagnostics?.length ?? 0;
   const unusedCount =
     graph?.edges.filter((edge) => edge.relationship?.usedInProjection === false).length ?? 0;
+  const pinnedCount = Object.keys(viewState.pinned).length;
+  const hasViewChanges =
+    viewState.expanded.size > 0 ||
+    viewState.removed.size > 0 ||
+    viewState.collapsedClusters.size > 0 ||
+    pinnedCount > 0;
 
   return (
     <div className="main-panel">
       <Controls
         loading={loading}
-        showAssociations={showAssociations}
-        onToggleAssociations={onToggleAssociations}
+        associationMode={viewState.associationMode}
+        onModeChange={onModeChange}
         onAnalyze={onAnalyze}
       />
 
@@ -54,6 +71,53 @@ export default function MainPanel({
           <p className="hint">
             Root: <strong>{graph.rootId}</strong>. Unused joins and associations remain visible but
             are marked as unused when no projection column references their alias.
+          </p>
+        </section>
+      )}
+
+      {graph && (
+        <section className="details-section">
+          <h3>View controls</h3>
+          <div className="view-status">
+            <span>
+              {viewState.roots.length} root{viewState.roots.length === 1 ? "" : "s"}
+            </span>
+            <span>{viewState.expanded.size} expanded</span>
+            <span>{viewState.removed.size} removed</span>
+            <span>{viewState.collapsedClusters.size} collapsed clusters</span>
+            <span>{pinnedCount} pinned</span>
+          </div>
+          <div className="view-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={!lastRemoved}
+              onClick={onRestoreRemoved}
+            >
+              Restore last removed
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={!hasViewChanges}
+              onClick={onResetView}
+            >
+              Reset view
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={pinnedCount === 0}
+              onClick={onRelayoutAll}
+            >
+              Re-layout all
+            </button>
+          </div>
+          {viewMessage && <p className="hint view-message">{viewMessage}</p>}
+          <p className="hint">
+            Expand, collapse and remove act on the view only. In <code>all</code> and{" "}
+            <code>used</code> modes the data-flow backbone stays visible;{" "}
+            <code>firstLevel</code> reveals deeper objects only when expanded.
           </p>
         </section>
       )}

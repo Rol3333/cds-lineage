@@ -16,20 +16,28 @@ function DependencyNodeCard({ data, selected }: NodeProps) {
         "node-card",
         selected ? "selected" : "",
         node.highlighted ? "highlighted" : "",
+        node.faded ? "faded" : "",
+        node.traced ? "traced" : "",
+        node.focusRole ? `focus-${node.focusRole}` : "",
         unused ? "unused" : "",
       ]
         .filter(Boolean)
         .join(" ")}
-      title={node.name}
+      title={
+        node.focusLevel !== undefined
+          ? `${node.name} · focus level ${node.focusLevel}`
+          : node.name
+      }
+      data-focus-level={node.focusLevel}
     >
       {(node.targetPorts ?? []).map((port) => (
         <Handle
           key={port.id}
           id={port.id}
           type="target"
-          position={Position.Top}
+          position={Position.Left}
           isConnectable={false}
-          style={{ left: `${port.left}%` }}
+          style={{ top: `${port.offset}%` }}
         />
       ))}
 
@@ -65,9 +73,9 @@ function DependencyNodeCard({ data, selected }: NodeProps) {
           key={port.id}
           id={port.id}
           type="source"
-          position={Position.Bottom}
+          position={Position.Right}
           isConnectable={false}
-          style={{ left: `${port.left}%` }}
+          style={{ top: `${port.offset}%` }}
         />
       ))}
     </div>

@@ -198,7 +198,7 @@ describe("dependency collector", () => {
     expect(node(graph, "B")?.errorCode).toBe("parse-failure");
   });
 
-  it("keeps dependencies when the projection has parse errors, and warns", async () => {
+  it("parses named arguments and keeps dependencies without parser warnings", async () => {
     const sources = {
       A: `define view entity A as select from B { key B.x, currency_conversion(amount => B.amt, target_currency => 'EUR') as X }`,
       B: `define view entity B as select from C { key C.x }`,
@@ -207,11 +207,15 @@ describe("dependency collector", () => {
     expect(node(graph, "A")?.status).toBe("loaded");
     expect(node(graph, "A")?.dependencies).toContain("B");
     expect(node(graph, "B")?.status).toBe("loaded");
-    expect(graph.warnings.some((w) => w.includes("partial AST"))).toBe(true);
-    expect(graph.diagnostics?.some((diagnostic) => diagnostic.category === "parse" && diagnostic.objectId === "A")).toBe(
-      true,
-    );
-    expect(node(graph, "A")?.parseErrors?.length).toBeGreaterThan(0);
+    expect(node(graph, "B")?.dependencies).toContain("C");
+    expect(node(graph, "A")?.parseErrors ?? []).toHaveLength(0);
+    expect(graph.warnings.some((w) => w.includes("partial AST"))).toBe(false);
+    expect(
+      graph.diagnostics?.some(
+        (diagnostic) =>
+          diagnostic.category === "resolution" && diagnostic.objectId === "C",
+      ),
+    ).toBe(true);
   });
 
   it("enforces the maximum object count", async () => {

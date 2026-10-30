@@ -7,19 +7,21 @@ import { extractSources } from "../src/parser/extract-sources.js";
 /**
  * Regression test against a real SAP DDL source (`ZC_PurReqItemCube`).
  *
- * This source uses `currency_conversion(amount => …, target_currency => …)` —
- * the named-argument syntax that `@abapify/acds` does not yet parse. The
- * projection list therefore reports parse errors, but the FROM/JOIN structure
- * must still be extracted from the partial AST (documented parser gap).
+ * This source uses named arguments such as
+ * `currency_conversion(amount => …, target_currency => …)`. `@abapify/acds`
+ * 0.4.27 parses that syntax, so the fixture must produce no parser errors while
+ * still extracting the full FROM/JOIN/association structure.
  */
 const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "ZC_PurReqItemCube.asddls");
 const source = readFileSync(fixture, "utf8");
 
 describe("real CDS source (ZC_PurReqItemCube)", () => {
-  it("documents the named-argument parser gap", () => {
+  it("parses the named-argument projection without parser errors", () => {
     const result = extractSources(source);
-    expect(result.parseErrors.length).toBeGreaterThan(0);
-    expect(result.parseErrors[0]?.message).toContain("=>");
+    expect(result.parseErrors).toHaveLength(0);
+    expect(result.definitionKinds).toContain("viewEntity");
+    expect(result.columns.length).toBeGreaterThan(0);
+    expect(result.sources.length).toBeGreaterThan(0);
   });
 
   it("still extracts the primary and join sources", () => {

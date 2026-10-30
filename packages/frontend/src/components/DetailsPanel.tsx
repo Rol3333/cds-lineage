@@ -14,20 +14,56 @@ import {
   relationshipKindLabel,
   STATUS_LABEL,
 } from "../format";
+import type { MergedEdge } from "../view-model";
 
 interface DetailsPanelProps {
   node?: DependencyNode | null;
-  edge?: DependencyEdge | null;
+  edge?: DependencyEdge | MergedEdge | null;
   graph?: DependencyGraph | null;
   onSelectNode?: (id: string) => void;
+  onExpandNode?: (id: string) => void;
+  onExpandAll?: (id: string) => void;
+  onCollapseNode?: (id: string) => void;
+  onRemoveNode?: (id: string) => void;
+  onTracePath?: (id: string) => void;
+  onMakeRoot?: (id: string) => void;
+  onAddRoot?: (id: string) => void;
+  busy?: boolean;
 }
 
-export default function DetailsPanel({ node, edge, graph, onSelectNode }: DetailsPanelProps) {
+export default function DetailsPanel({
+  node,
+  edge,
+  graph,
+  onSelectNode,
+  onExpandNode,
+  onExpandAll,
+  onCollapseNode,
+  onRemoveNode,
+  onTracePath,
+  onMakeRoot,
+  onAddRoot,
+  busy,
+}: DetailsPanelProps) {
   if (edge) {
     return <EdgeDetails edge={edge} graph={graph ?? null} onSelectNode={onSelectNode} />;
   }
   if (node) {
-    return <NodeDetails node={node} graph={graph ?? null} onSelectNode={onSelectNode} />;
+    return (
+      <NodeDetails
+        node={node}
+        graph={graph ?? null}
+        onSelectNode={onSelectNode}
+        onExpandNode={onExpandNode}
+        onExpandAll={onExpandAll}
+        onCollapseNode={onCollapseNode}
+        onRemoveNode={onRemoveNode}
+        onTracePath={onTracePath}
+        onMakeRoot={onMakeRoot}
+        onAddRoot={onAddRoot}
+        busy={busy}
+      />
+    );
   }
   return (
     <div className="details">
@@ -41,10 +77,26 @@ function NodeDetails({
   node,
   graph,
   onSelectNode,
+  onExpandNode,
+  onExpandAll,
+  onCollapseNode,
+  onRemoveNode,
+  onTracePath,
+  onMakeRoot,
+  onAddRoot,
+  busy,
 }: {
   node: DependencyNode;
   graph: DependencyGraph | null;
   onSelectNode?: (id: string) => void;
+  onExpandNode?: (id: string) => void;
+  onExpandAll?: (id: string) => void;
+  onCollapseNode?: (id: string) => void;
+  onRemoveNode?: (id: string) => void;
+  onTracePath?: (id: string) => void;
+  onMakeRoot?: (id: string) => void;
+  onAddRoot?: (id: string) => void;
+  busy?: boolean;
 }) {
   return (
     <div className="details">
@@ -101,6 +153,71 @@ function NodeDetails({
           </>
         )}
       </dl>
+
+      <section className="details-section">
+        <h3>View actions</h3>
+        <div className="view-actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !node.expandable || !onExpandNode}
+            onClick={() => onExpandNode?.(node.id)}
+          >
+            Expand one level
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !node.expandable || !onExpandAll}
+            onClick={() => onExpandAll?.(node.id)}
+          >
+            Expand all below
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !onCollapseNode}
+            onClick={() => onCollapseNode?.(node.id)}
+          >
+            Collapse
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !onTracePath}
+            onClick={() => onTracePath?.(node.id)}
+          >
+            Trace path
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !onMakeRoot}
+            onClick={() => onMakeRoot?.(node.id)}
+          >
+            Make root
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !onAddRoot}
+            onClick={() => onAddRoot?.(node.id)}
+          >
+            Add as another root
+          </button>
+          <button
+            type="button"
+            className="secondary danger"
+            disabled={busy || !onRemoveNode}
+            onClick={() => onRemoveNode?.(node.id)}
+          >
+            Remove from view
+          </button>
+        </div>
+        {!node.expandable && (
+          <p className="hint">This object has no expandable CDS dependencies.</p>
+        )}
+      </section>
 
       <ColumnTable columns={node.columns ?? []} />
       <AssociationList
@@ -241,7 +358,7 @@ function EdgeDetails({
   graph,
   onSelectNode,
 }: {
-  edge: DependencyEdge;
+  edge: DependencyEdge | MergedEdge;
   graph: DependencyGraph | null;
   onSelectNode?: (id: string) => void;
 }) {
@@ -249,13 +366,19 @@ function EdgeDetails({
   const kind = edge.sourceRole ?? relationship?.kind ?? "primary";
   const fromNode = graph?.nodes.find((node) => node.id === edge.from);
   const toNode = graph?.nodes.find((node) => node.id === edge.to);
-  const unused = relationship?.usedInProjection === false;
+  const members = "members" in edge ? edge.members : [];
+  const unused =
+    "unused" in edge ? edge.unused : relationship?.usedInProjection === false;
   const right = relationship?.right ?? (toNode ? { name: toNode.name } : undefined);
+  const targetLabel = "clusterId" in edge && edge.clusterId
+    ? `Associations (${"targetCount" in edge ? edge.targetCount ?? members.length : members.length})`
+    : undefined;
 
   return (
     <div className="details">
       <div className="details-heading">
         <h2>{relationshipKindLabel(kind)} details</h2>
+        {members.length > 1 && <span className="tag info">x{members.length}</span>}
         {unused && <span className="tag unused">unused in projection</span>}
       </div>
 
@@ -263,7 +386,13 @@ function EdgeDetails({
         <h3>Participating objects</h3>
         <div className="endpoint-list">
           <EndpointButton label="From" node={fromNode} id={edge.from} onSelectNode={onSelectNode} />
-          <EndpointButton label="To" node={toNode} id={edge.to} onSelectNode={onSelectNode} />
+          <EndpointButton
+            label="To"
+            node={toNode}
+            id={edge.to}
+            fallbackName={targetLabel}
+            onSelectNode={onSelectNode}
+          />
         </div>
       </section>
 
@@ -327,6 +456,51 @@ function EdgeDetails({
         )}
       </dl>
 
+      {members.length > 1 && (
+        <section className="details-section">
+          <h3>Merged relationships ({members.length})</h3>
+          <div className="merged-list">
+            {members.map((member) => {
+              const memberKind =
+                member.sourceRole ?? member.relationship?.kind ?? "primary";
+              const memberTarget = graph?.nodes.find(
+                (node) => node.id === member.to,
+              );
+              return (
+                <div key={member.id} className="merged-item">
+                  <div className="merged-title">
+                    <span>{relationshipKindLabel(memberKind)}</span>
+                    <span className="muted">
+                      → {memberTarget?.name ?? member.to}
+                    </span>
+                    {member.relationship?.alias && (
+                      <span className="tag info">{member.relationship.alias}</span>
+                    )}
+                    {member.relationship?.usedInProjection === false && (
+                      <span className="tag unused">unused</span>
+                    )}
+                  </div>
+                  <div className="association-meta">
+                    {memberKind === "join" && (
+                      <span>{joinTypeLabel(member.joinType ?? member.relationship?.joinType)}</span>
+                    )}
+                    {member.relationship?.cardinality && (
+                      <span>{member.relationship.cardinality}</span>
+                    )}
+                    {member.relationship?.associationKind === "composition" && (
+                      <span>composition</span>
+                    )}
+                  </div>
+                  {member.relationship?.condition && (
+                    <code className="condition">{member.relationship.condition}</code>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <section className="details-section">
         <h3>Condition operands</h3>
         <dl>
@@ -374,11 +548,13 @@ function EndpointButton({
   label,
   node,
   id,
+  fallbackName,
   onSelectNode,
 }: {
   label: string;
   node?: DependencyNode;
   id: string;
+  fallbackName?: string;
   onSelectNode?: (id: string) => void;
 }) {
   return (
@@ -389,7 +565,7 @@ function EndpointButton({
       onClick={() => onSelectNode?.(id)}
     >
       <span className="endpoint-label">{label}</span>
-      <span className="endpoint-name">{node?.name ?? id}</span>
+      <span className="endpoint-name">{node?.name ?? fallbackName ?? id}</span>
       {node && <span className="muted">{KIND_LABEL[node.kind]} · depth {node.depth}</span>}
     </button>
   );

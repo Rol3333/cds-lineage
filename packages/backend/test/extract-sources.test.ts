@@ -97,18 +97,25 @@ describe("extractSources", () => {
     expect(names).toContain("D");
   });
 
-  it("still extracts FROM/JOIN sources when the projection uses unsupported named arguments", () => {
+  it("parses named arguments and still extracts FROM/JOIN sources", () => {
     const src = `define view entity A as select from B
       left outer join T1 on B.x = T1.x
       { key B.x, currency_conversion(amount => B.amt, target_currency => 'EUR') as AmtEur }`;
     const result = extractSources(src);
-    // The named-argument syntax (`=>`) is not parsed, but the FROM/JOIN is intact.
-    expect(result.parseErrors.length).toBeGreaterThan(0);
+    expect(result.parseErrors).toHaveLength(0);
     expect(result.definitionKinds).toContain("viewEntity");
     expect(result.sources.map((s) => [s.name, s.role])).toEqual([
       ["B", "primary"],
       ["T1", "join"],
     ]);
+    expect(result.columns).toContainEqual(
+      expect.objectContaining({
+        name: "AmtEur",
+        expression:
+          "currency_conversion(amount => B.amt, target_currency => 'EUR')",
+        kind: "projection",
+      }),
+    );
   });
 
   it("classifies viewEntity as cds and expandable", () => {
