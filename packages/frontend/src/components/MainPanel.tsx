@@ -1,4 +1,4 @@
-import type { AnalyzeResult } from "@cds-visualiser/shared";
+import type { AnalyzeResult, CacheMode } from "@cds-visualiser/shared";
 import type { AssociationMode, ViewState } from "../view-model";
 import Controls from "./Controls";
 
@@ -12,7 +12,7 @@ interface MainPanelProps {
   onRestoreRemoved: () => void;
   onResetView: () => void;
   onRelayoutAll: () => void;
-  onAnalyze: (name: string, maxDepth: number) => void;
+  onAnalyze: (name: string, maxDepth: number, cacheMode: CacheMode) => void;
 }
 
 export default function MainPanel({

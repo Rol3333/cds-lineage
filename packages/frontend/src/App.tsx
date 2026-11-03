@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DEFAULT_MAX_DEPTH, type AnalyzeResult } from "@cds-visualiser/shared";
+import {
+  DEFAULT_CACHE_MODE,
+  DEFAULT_MAX_DEPTH,
+  type AnalyzeResult,
+  type CacheMode,
+} from "@cds-visualiser/shared";
 import {
   classifyGraph,
   clearPins,
@@ -92,6 +97,7 @@ export default function App() {
   const [lastRemoved, setLastRemoved] = useState<string | null>(null);
   const [viewMessage, setViewMessage] = useState<string | null>(null);
   const [analysisDepth, setAnalysisDepth] = useState(DEFAULT_MAX_DEPTH);
+  const [analysisCacheMode, setAnalysisCacheMode] = useState<CacheMode>(DEFAULT_CACHE_MODE);
   const [activeTab, setActiveTab] = useState<SidebarTab>("main");
   const [viewEdges, setViewEdges] = useState<MergedEdge[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
@@ -102,15 +108,16 @@ export default function App() {
       .catch(() => setHealth(null));
   }, []);
 
-  const handleAnalyze = useCallback(async (name: string, maxDepth: number) => {
+  const handleAnalyze = useCallback(async (name: string, maxDepth: number, cacheMode: CacheMode) => {
     setLoading(true);
     setError(null);
     setViewMessage(null);
     setLastRemoved(null);
     setViewEdges([]);
     setAnalysisDepth(maxDepth);
+    setAnalysisCacheMode(cacheMode);
     try {
-      const res = await analyzeCds({ name, maxDepth });
+      const res = await analyzeCds({ name, maxDepth, cacheMode });
       setResult(res);
       setViewMessage(limitMessage(name, res, maxDepth));
       if (res.graph.nodes.length > 0) {
@@ -139,7 +146,11 @@ export default function App() {
       setViewMessage(null);
       setViewEdges([]);
       try {
-        const res = await analyzeCds({ name: id, maxDepth: analysisDepth });
+        const res = await analyzeCds({
+          name: id,
+          maxDepth: analysisDepth,
+          cacheMode: analysisCacheMode,
+        });
         setResult(res);
         setViewState({
           ...createDefaultViewState(res.graph),
@@ -154,7 +165,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [analysisDepth, loading, result],
+    [analysisDepth, analysisCacheMode, loading, result],
   );
 
   const handleAddRoot = useCallback(
@@ -168,7 +179,11 @@ export default function App() {
       setError(null);
       setViewMessage(null);
       try {
-        const res = await analyzeCds({ name: id, maxDepth: analysisDepth });
+        const res = await analyzeCds({
+          name: id,
+          maxDepth: analysisDepth,
+          cacheMode: analysisCacheMode,
+        });
         if (res.graph.nodes.length === 0) {
           setViewMessage(`No graph was returned for ${id}.`);
           return;
@@ -191,7 +206,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [analysisDepth, loading, result, viewState.roots],
+    [analysisDepth, analysisCacheMode, loading, result, viewState.roots],
   );
 
   const handleSelectNode = useCallback((id: string) => {
@@ -347,6 +362,7 @@ export default function App() {
       : null;
   const hasGraph = result != null && result.graph.nodes.length > 0;
   const issueCount = result?.graph.diagnostics?.length ?? 0;
+  const activeCacheMode = result?.cache?.mode ?? health?.cacheMode;
 
   const tracePath = useMemo(() => {
     if (!result || !viewState.traceNodeId) return null;
@@ -385,9 +401,9 @@ export default function App() {
         <div className="header-main">
           <h1>Abapify CDS Visualiser</h1>
           {health?.fixtureMode && <span className="badge fixture">Fixture mode (no SAP)</span>}
-          {health && !health.fixtureMode && health.cacheMode && (
+          {health && !health.fixtureMode && activeCacheMode && (
             <span className="badge cache-mode">
-              cache: {health.cacheMode}
+              source: {activeCacheMode}
               {health.systemKey ? ` · ${health.systemKey}` : ""}
             </span>
           )}

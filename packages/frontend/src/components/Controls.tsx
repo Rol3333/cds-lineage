@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from "react";
-import { DEFAULT_MAX_DEPTH } from "@cds-visualiser/shared";
+import {
+  DEFAULT_CACHE_MODE,
+  DEFAULT_MAX_DEPTH,
+  type CacheMode,
+} from "@cds-visualiser/shared";
 import type { AssociationMode } from "../view-model";
 
 interface ControlsProps {
   loading: boolean;
   associationMode: AssociationMode;
   onModeChange: (mode: AssociationMode) => void;
-  onAnalyze: (name: string, maxDepth: number) => void;
+  onAnalyze: (name: string, maxDepth: number, cacheMode: CacheMode) => void;
 }
 
 const MODE_LABEL: Record<AssociationMode, string> = {
@@ -14,6 +18,24 @@ const MODE_LABEL: Record<AssociationMode, string> = {
   used: "Used associations",
   firstLevel: "First level only",
 };
+
+const SOURCE_MODES: ReadonlyArray<{ mode: CacheMode; label: string; help: string }> = [
+  {
+    mode: "cache-only",
+    label: "Use cache only",
+    help: "Never contacts SAP; only already cached objects are shown.",
+  },
+  {
+    mode: "cache-first",
+    label: "Use SAP if needed",
+    help: "Serves the cached copy first; fetches from SAP on a cache miss.",
+  },
+  {
+    mode: "refresh",
+    label: "Use SAP",
+    help: "Refreshes every object from SAP and updates the cache when possible.",
+  },
+];
 
 export default function Controls({
   loading,
@@ -23,11 +45,12 @@ export default function Controls({
 }: ControlsProps) {
   const [name, setName] = useState("");
   const [maxDepth, setMaxDepth] = useState(DEFAULT_MAX_DEPTH);
+  const [cacheMode, setCacheMode] = useState<CacheMode>(DEFAULT_CACHE_MODE);
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (!name.trim() || loading) return;
-    onAnalyze(name.trim(), maxDepth);
+    onAnalyze(name.trim(), maxDepth, cacheMode);
   };
 
   return (
@@ -52,6 +75,31 @@ export default function Controls({
           ))}
         </select>
       </label>
+      <fieldset className="source-mode" disabled={loading}>
+        <legend>Source selection</legend>
+        <div className="source-options">
+          {SOURCE_MODES.map((option) => (
+            <label
+              key={option.mode}
+              className="checkbox-row"
+              title={option.help}
+              htmlFor={`source-mode-${option.mode}`}
+            >
+              <input
+                id={`source-mode-${option.mode}`}
+                type="checkbox"
+                checked={cacheMode === option.mode}
+                disabled={loading}
+                onChange={(e) => {
+                  if (e.target.checked) setCacheMode(option.mode);
+                }}
+              />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+        <p className="hint">{SOURCE_MODES.find((o) => o.mode === cacheMode)?.help}</p>
+      </fieldset>
       <label
         title={
           associationMode === "used"

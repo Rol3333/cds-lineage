@@ -1,3 +1,4 @@
+import type { CacheMode } from "@cds-visualiser/shared";
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { AdtObjectProvider } from "./adt/adt-resolver.js";
@@ -27,7 +28,11 @@ if (logging.fallbackReason) {
   });
 }
 
-async function buildProvider(): Promise<{ provider: ObjectProvider; fixtureMode: boolean }> {
+async function buildProvider(): Promise<{
+  provider: ObjectProvider;
+  providerForMode?: (mode: CacheMode) => ObjectProvider;
+  fixtureMode: boolean;
+}> {
   if (config.fixtureDir) {
     const { sources, objectTypes, formats } = loadFixtureDir(config.fixtureDir);
     return { provider: createFixtureProvider(sources, objectTypes, formats), fixtureMode: true };
@@ -48,18 +53,22 @@ async function buildProvider(): Promise<{ provider: ObjectProvider; fixtureMode:
     slowSapMs: config.logSlowSapMs,
   });
 
-  return {
-    provider: new CachingObjectProvider({
+  const providerForMode = (mode: CacheMode): ObjectProvider =>
+    new CachingObjectProvider({
       repository,
       upstream,
-      mode: config.cacheMode,
+      mode,
       logger: logging.app,
-    }),
+    });
+
+  return {
+    provider: providerForMode(config.cacheMode),
+    providerForMode,
     fixtureMode: false,
   };
 }
 
-const { provider, fixtureMode } = await buildProvider().catch(async (err: unknown) => {
+const { provider, providerForMode, fixtureMode } = await buildProvider().catch(async (err: unknown) => {
   log.fatal("Backend startup failed", { event: "app.startup.failed", err });
   await closeLogging();
   process.exit(1);
@@ -67,6 +76,7 @@ const { provider, fixtureMode } = await buildProvider().catch(async (err: unknow
 
 const app = createApp({
   provider,
+  providerForMode,
   fixtureMode,
   cacheMode: fixtureMode ? undefined : config.cacheMode,
   systemKey: fixtureMode ? undefined : config.system.key,

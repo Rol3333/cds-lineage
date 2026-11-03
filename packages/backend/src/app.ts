@@ -6,6 +6,7 @@ import {
   DEFAULT_CONCURRENCY,
   DEFAULT_MAX_DEPTH,
   DEFAULT_MAX_OBJECTS,
+  isCacheMode,
   MAX_DEPTH_LIMIT,
 } from "@cds-visualiser/shared";
 import type { ObjectProvider } from "./adt/types.js";
@@ -16,6 +17,12 @@ import { validateObjectName } from "./adt/validate.js";
 
 export interface AppDeps {
   provider: ObjectProvider;
+  /**
+   * Builds a provider with a specific per-request cache policy. Real ADT mode
+   * supplies this so the UI can switch between cache-only, cache-first and
+   * refresh. Fixture/demo mode can omit it.
+   */
+  providerForMode?: (mode: CacheMode) => ObjectProvider;
   maxObjects?: number;
   concurrency?: number;
   maxDepth?: number;
@@ -106,12 +113,21 @@ export function createApp(deps: AppDeps): Express {
     const requestedDepth = typeof body.maxDepth === "number" ? Math.floor(body.maxDepth) : defaultMaxDepth;
     const maxDepth = Math.min(Math.max(requestedDepth, 0), MAX_DEPTH_LIMIT);
 
+    const requestedMode = isCacheMode(body.cacheMode) ? body.cacheMode : undefined;
+    const activeMode = requestedMode ?? deps.cacheMode;
+    const provider = activeMode && deps.providerForMode ? deps.providerForMode(activeMode) : deps.provider;
+
     try {
       const result = await analyze(name, {
-        provider: deps.provider,
+        provider,
         options: { maxDepth, maxObjects, concurrency },
         validate,
-        cache: deps.cacheMode ? { mode: deps.cacheMode, systemKey: deps.systemKey } : undefined,
+        cache:
+          !deps.fixtureMode && activeMode
+            ? { mode: activeMode, systemKey: deps.systemKey }
+            : deps.cacheMode
+              ? { mode: deps.cacheMode, systemKey: deps.systemKey }
+              : undefined,
         logger,
         parseLogger: deps.parseLogger,
         slowParseMs: deps.slowParseMs,

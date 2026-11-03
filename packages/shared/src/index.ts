@@ -272,11 +272,27 @@ export interface AnalyzeResult {
 export interface AnalyzeRequest {
   name: string;
   maxDepth?: number;
+  /**
+   * Per-request local repository policy. When omitted, the backend keeps its
+   * configured startup mode.
+   */
+  cacheMode?: CacheMode;
 }
 
-/** Canonicalize an object name for use as a stable node id. */
+/**
+ * Canonicalize an object name for use as a stable node id.
+ */
 export function canonicalName(name: string): string {
   return name.trim().toUpperCase();
+}
+
+/** Is this a valid per-request cache policy? */
+export function isCacheMode(value: unknown): value is CacheMode {
+  return (
+    value === "cache-first" ||
+    value === "cache-only" ||
+    value === "refresh"
+  );
 }
 
 /** Default limits, shared by backend defaults and frontend controls. */

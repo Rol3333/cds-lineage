@@ -122,6 +122,11 @@ if you move a cache to a machine without `~/.adt/config.json`, set
 | `cache-only` | Never contact SAP. A miss is shown as an unresolved `cache-miss` node; the rest of the graph is still returned. Useful for demos, offline work, and reviewing captured data. |
 | `refresh` | Always contact SAP and overwrite the cached copy. If the refresh fails, the previously valid cached copy is served and a warning is attached, preserving the graph branch. |
 
+The mode can also be chosen **per request** in the UI (Main tab → **Source
+selection**: *Use cache only*, *Use SAP if needed*, *Use SAP*) or in the
+`POST /api/analyze` body as `"cacheMode": "cache-only" | "cache-first" |
+"refresh"`; omitting it keeps the startup default.
+
 ### Rebuilding the index
 
 The JSON index is an optimisation. It is rebuilt automatically when it is

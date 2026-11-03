@@ -179,23 +179,26 @@ export class AdtObjectProvider implements ObjectProvider {
     }
 
     if (result.timedOut) {
-      this.logger?.warn("SAP repository search timed out", {
+      this.logger?.error("SAP repository search timed out", {
         event: "sap.timeout",
         object: name,
         durationMs: duration(),
         timeoutMs: this.timeoutMs,
+        operation: "search",
         errorCode: "timeout",
       });
       return { status: "failed", errorCode: "timeout", message: `Timed out searching for ${name}.` };
     }
     if (result.exitCode !== 0) {
       const failure = classifyFailure(result.stderr, result.exitCode);
-      this.logger?.warn("SAP repository search failed", {
+      this.logger?.error("SAP repository search failed", {
         event: "sap.search.failed",
         object: name,
         durationMs: duration(),
         exitCode: result.exitCode,
+        operation: "search",
         errorCode: failure.errorCode,
+        message: failure.message,
         stderrBytes: Buffer.byteLength(result.stderr, "utf8"),
       });
       this.logStderrPreview(name, "search", result.stderr);
@@ -208,10 +211,11 @@ export class AdtObjectProvider implements ObjectProvider {
       try {
         const parsed: unknown = JSON.parse(json);
         if (!Array.isArray(parsed)) {
-          this.logger?.warn("SAP repository search returned non-array JSON", {
+          this.logger?.error("SAP repository search returned non-array JSON", {
             event: "sap.search.failed",
             object: name,
             durationMs: duration(),
+            operation: "search",
             errorCode: "other",
           });
           return { status: "failed", errorCode: "other", message: "Search output JSON was not an array." };
@@ -237,10 +241,11 @@ export class AdtObjectProvider implements ObjectProvider {
         this.logSlowSearch(name, durationMs);
         return { status: "ok", candidates };
       } catch (err) {
-        this.logger?.warn("SAP repository search output could not be parsed", {
+        this.logger?.error("SAP repository search output could not be parsed", {
           event: "sap.search.failed",
           object: name,
           durationMs: duration(),
+          operation: "search",
           errorCode: "other",
           err,
         });
@@ -262,10 +267,11 @@ export class AdtObjectProvider implements ObjectProvider {
       return { status: "not-found", candidates: [] };
     }
 
-    this.logger?.warn("SAP repository search returned unexpected output", {
+    this.logger?.error("SAP repository search returned unexpected output", {
       event: "sap.search.failed",
       object: name,
       durationMs: duration(),
+      operation: "search",
       errorCode: "other",
     });
     return {
@@ -314,7 +320,7 @@ export class AdtObjectProvider implements ObjectProvider {
       // stdout around the payload. Store canonical XML only.
       const xml = extractXmlPayload(read.source);
       if (!xml) {
-        this.logger?.warn("View metadata did not contain an XML payload", {
+        this.logger?.error("View metadata did not contain an XML payload", {
           event: "sap.read.failed",
           object: candidate.name,
           operation: "view-fetch",
@@ -376,7 +382,7 @@ export class AdtObjectProvider implements ObjectProvider {
     }
 
     if (result.timedOut) {
-      this.logger?.warn("SAP read timed out", {
+      this.logger?.error("SAP read timed out", {
         event: "sap.timeout",
         object: context.object,
         operation: context.operation,
@@ -388,13 +394,14 @@ export class AdtObjectProvider implements ObjectProvider {
     }
     if (result.exitCode !== 0) {
       const failure = classifyFailure(result.stderr, result.exitCode);
-      this.logger?.warn("SAP read failed", {
+      this.logger?.error("SAP read failed", {
         event: "sap.read.failed",
         object: context.object,
         operation: context.operation,
         durationMs: duration(),
         exitCode: result.exitCode,
         errorCode: failure.errorCode,
+        message: failure.message,
         stderrBytes: Buffer.byteLength(result.stderr, "utf8"),
         stderrPreview: this.preview(result.stderr),
       });
@@ -403,7 +410,7 @@ export class AdtObjectProvider implements ObjectProvider {
 
     const source = decodeSource(result.stdout);
     if (source.trim().length === 0) {
-      this.logger?.warn("SAP read returned an empty payload", {
+      this.logger?.error("SAP read returned an empty payload", {
         event: "sap.read.failed",
         object: context.object,
         operation: context.operation,

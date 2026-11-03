@@ -139,6 +139,22 @@ async function analyzeInternal(rootName: string, deps: CollectorDeps): Promise<A
       log?.debug("Analysis warning", { event: "analysis.warning", warning: preview(warning) });
     }
 
+    const errorDiagnostics = result.graph.diagnostics?.filter(
+      (diagnostic) => diagnostic.severity === "error",
+    ) ?? [];
+    if (errorDiagnostics.length > 0) {
+      log?.error("Analysis completed with errors", {
+        event: "analysis.errors.summary",
+        durationMs,
+        errorCount: errorDiagnostics.length,
+        warningCount: result.graph.warnings.length,
+        firstError: {
+          message: preview(errorDiagnostics[0]?.message),
+          objectId: errorDiagnostics[0]?.objectId,
+        },
+      });
+    }
+
     const slowAnalysisMs = deps.slowAnalysisMs ?? 30_000;
     if (durationMs > slowAnalysisMs) {
       log?.warn("Analysis exceeded the slow-operation threshold", {
@@ -271,7 +287,7 @@ async function analyzeInternal(rootName: string, deps: CollectorDeps): Promise<A
           message: node.errorMessage ?? `Resolution failed: ${result.resolution}.`,
           objectId: node.id,
         });
-        log?.warn("Dependency could not be resolved", {
+        log?.error("Dependency could not be resolved", {
           event: "analysis.node.failed",
           resolution: result.resolution,
           errorCode: node.errorCode,

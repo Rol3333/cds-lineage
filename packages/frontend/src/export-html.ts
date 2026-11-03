@@ -1,5 +1,5 @@
 import { toPng } from "html-to-image";
-import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
+import { getViewportForBounds, type Node } from "@xyflow/react";
 import type { DependencyEdge, DependencyGraph, DependencyNode } from "@cds-visualiser/shared";
 import { joinTypeLabel, KIND_LABEL, relationshipKindLabel, STATUS_LABEL } from "./format";
 import { buildFlow } from "./graph-layout";
@@ -35,6 +35,30 @@ export async function exportGraphHtml(options: ExportHtmlOptions): Promise<strin
   return filename;
 }
 
+function boundsOfNodes(nodes: Node[]): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const node of nodes) {
+    minX = Math.min(minX, node.position.x);
+    minY = Math.min(minY, node.position.y);
+    maxX = Math.max(maxX, node.position.x + (node.width ?? 0));
+    maxY = Math.max(maxY, node.position.y + (node.height ?? 0));
+  }
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(0, maxX - minX),
+    height: Math.max(0, maxY - minY),
+  };
+}
+
 async function captureGraph(
   element: HTMLElement,
   graph: DependencyGraph,
@@ -55,7 +79,7 @@ async function captureGraph(
   const nodes = flow.nodes;
 
   if (viewport && nodes.length > 0) {
-    const bounds = getNodesBounds(nodes);
+    const bounds = boundsOfNodes(nodes);
     const imageWidth = Math.min(12000, Math.max(1200, Math.ceil(bounds.width + 160)));
     const imageHeight = Math.min(12000, Math.max(800, Math.ceil(bounds.height + 160)));
     const view = getViewportForBounds(bounds, imageWidth, imageHeight, 0.05, 2, 0.1);
