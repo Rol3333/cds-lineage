@@ -13,6 +13,9 @@ interface MainPanelProps {
   onResetView: () => void;
   onRelayoutAll: () => void;
   onAnalyze: (name: string, maxDepth: number, cacheMode: CacheMode) => void;
+  onReloadMetadata: () => void;
+  reloading: boolean;
+  canReloadMetadata: boolean;
 }
 
 export default function MainPanel({
@@ -26,6 +29,9 @@ export default function MainPanel({
   onResetView,
   onRelayoutAll,
   onAnalyze,
+  onReloadMetadata,
+  reloading,
+  canReloadMetadata,
 }: MainPanelProps) {
   const graph = result?.graph;
   const errorCount = graph?.diagnostics?.length ?? 0;
@@ -45,6 +51,9 @@ export default function MainPanel({
         associationMode={viewState.associationMode}
         onModeChange={onModeChange}
         onAnalyze={onAnalyze}
+        onReloadMetadata={onReloadMetadata}
+        reloading={reloading}
+        canReloadMetadata={canReloadMetadata}
       />
 
       {graph && (

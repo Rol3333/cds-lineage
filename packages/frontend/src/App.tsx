@@ -25,7 +25,7 @@ import {
   type TracePath,
   type ViewState,
 } from "./view-model";
-import { analyzeCds, fetchHealth, type Health } from "./api";
+import { analyzeCds, fetchHealth, reloadMetadata, type Health } from "./api";
 import DetailsPanel from "./components/DetailsPanel";
 import ErrorsPanel from "./components/ErrorsPanel";
 import GraphCanvas from "./components/GraphCanvas";
@@ -92,7 +92,8 @@ function traceFromRoots(
 export default function App() {
   const [result, setResult] = useState<AnalyzeResult | null>(null);
   const [loading, setLoading] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [exporting, setExporting] = useState<"all" | "graph" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewState, setViewState] = useState<ViewState>(createEmptyViewState);
   const [lastRemoved, setLastRemoved] = useState<string | null>(null);
@@ -381,31 +382,87 @@ export default function App() {
     return traceFromRoots(result.graph, viewState.roots, viewState.traceNodeId);
   }, [result, viewState.roots, viewState.traceNodeId]);
 
-  const handleSaveHtml = useCallback(async () => {
-    if (!result || !hasGraph || exporting) return;
-    const element = document.querySelector(".react-flow") as HTMLElement | null;
-    if (!element) {
-      setError("The graph is not ready to export yet.");
-      return;
-    }
+  // Objects the "Reload metadata" action re-checks in the local repository:
+  // the loaded CDS / DDIC table / structure objects plus unresolved nodes —
+  // a manually added definition may exist in storage for an object that is
+  // currently shown as unknown.
+  const reloadableNames = useMemo(() => {
+    if (!result) return [] as string[];
+    return result.graph.nodes
+      .filter(
+        (node) =>
+          (node.status === "loaded" &&
+            (node.kind === "cds" || node.kind === "table" || node.kind === "structure")) ||
+          node.status === "unknown",
+      )
+      .map((node) => node.id);
+  }, [result]);
 
-    setExporting(true);
+  const handleReloadMetadata = useCallback(async () => {
+    if (!result || reloading || loading) return;
+    setReloading(true);
     setError(null);
     try {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      await exportGraphHtml({
-        graph: result.graph,
-        element,
-        viewState,
-        systemKey: health?.systemKey,
-        fixtureMode: health?.fixtureMode,
+      const summary = await reloadMetadata(reloadableNames);
+      // Refresh the graph from the local repository only, so the view reflects
+      // exactly what storage now contains (never contacts SAP).
+      const res = await analyzeCds({
+        name: result.graph.rootId,
+        maxDepth: analysisDepth,
+        cacheMode: "cache-only",
       });
+      setResult(res);
+      setViewState((state) => ({
+        ...state,
+        selectedNodeId: res.graph.rootId,
+        selectedEdgeId: null,
+        traceNodeId: null,
+      }));
+      const parts = [
+        `${summary.adopted} adopted`,
+        `${summary.reparsed} reparsed`,
+        `${summary.unchanged} unchanged`,
+      ];
+      if (summary.missing > 0) parts.push(`${summary.missing} not in cache`);
+      setViewMessage(
+        `Metadata reloaded: ${parts.join(", ")}. Graph refreshed from the local repository.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setExporting(false);
+      setReloading(false);
     }
-  }, [result, hasGraph, exporting, health, viewState]);
+  }, [result, reloading, loading, reloadableNames, analysisDepth]);
+
+  const handleSaveHtml = useCallback(
+    async (mode: "all" | "graph") => {
+      if (!result || !hasGraph || exporting) return;
+      const element = document.querySelector(".react-flow") as HTMLElement | null;
+      if (!element) {
+        setError("The graph is not ready to export yet.");
+        return;
+      }
+
+      setExporting(mode);
+      setError(null);
+      try {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        await exportGraphHtml({
+          graph: result.graph,
+          element,
+          viewState,
+          systemKey: health?.systemKey,
+          fixtureMode: health?.fixtureMode,
+          mode: mode === "graph" ? "graph-only" : "all",
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setExporting(null);
+      }
+    },
+    [result, hasGraph, exporting, health, viewState],
+  );
 
   return (
     <div className="app">
@@ -423,11 +480,28 @@ export default function App() {
         <button
           type="button"
           className="secondary"
-          onClick={handleSaveHtml}
-          disabled={!hasGraph || exporting}
-          title={hasGraph ? "Save a self-contained HTML report" : "Run an analysis first"}
+          onClick={() => handleSaveHtml("graph")}
+          disabled={!hasGraph || exporting !== null}
+          title={
+            hasGraph
+              ? "Save the graph image only as a self-contained HTML file"
+              : "Run an analysis first"
+          }
         >
-          {exporting ? "Saving…" : "Save HTML"}
+          {exporting === "graph" ? "Saving…" : "Save graph"}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => handleSaveHtml("all")}
+          disabled={!hasGraph || exporting !== null}
+          title={
+            hasGraph
+              ? "Save a self-contained HTML report (graph, objects, relationships, errors)"
+              : "Run an analysis first"
+          }
+        >
+          {exporting === "all" ? "Saving…" : "Save all"}
         </button>
       </header>
 
@@ -470,6 +544,9 @@ export default function App() {
                 onResetView={handleResetView}
                 onRelayoutAll={handleRelayoutAll}
                 onAnalyze={handleAnalyze}
+                onReloadMetadata={handleReloadMetadata}
+                reloading={reloading}
+                canReloadMetadata={reloadableNames.length > 0}
               />
             )}
             {activeTab === "details" && (

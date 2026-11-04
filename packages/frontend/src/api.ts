@@ -3,6 +3,7 @@ import type {
   AnalyzeResult,
   CacheMode,
   ObjectSource,
+  ReloadMetadataResult,
 } from "@cds-visualiser/shared";
 
 export async function analyzeCds(request: AnalyzeRequest): Promise<AnalyzeResult> {
@@ -46,6 +47,25 @@ export async function fetchObjectSource(name: string): Promise<ObjectSource> {
     throw new Error(body?.error?.message ?? `Source request failed (${res.status})`);
   }
   return (await res.json()) as ObjectSource;
+}
+
+/**
+ * Re-check the local repository for the given objects (including manually
+ * added definitions), re-parse stored CDS sources and rebuild the index.
+ */
+export async function reloadMetadata(names: string[]): Promise<ReloadMetadataResult> {
+  const res = await fetch("/api/reload-metadata", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ names } satisfies { names: string[] }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as
+      | { error?: { message?: string; code?: string } }
+      | null;
+    throw new Error(body?.error?.message ?? `Metadata reload failed (${res.status})`);
+  }
+  return (await res.json()) as ReloadMetadataResult;
 }
 
 export interface Health {

@@ -11,6 +11,11 @@ interface ControlsProps {
   associationMode: AssociationMode;
   onModeChange: (mode: AssociationMode) => void;
   onAnalyze: (name: string, maxDepth: number, cacheMode: CacheMode) => void;
+  /** Re-check the local repository for the objects in the current view. */
+  onReloadMetadata: () => void;
+  reloading: boolean;
+  /** True when a graph is loaded, so there are objects to re-check. */
+  canReloadMetadata: boolean;
 }
 
 const MODE_LABEL: Record<AssociationMode, string> = {
@@ -42,6 +47,9 @@ export default function Controls({
   associationMode,
   onModeChange,
   onAnalyze,
+  onReloadMetadata,
+  reloading,
+  canReloadMetadata,
 }: ControlsProps) {
   const [name, setName] = useState("");
   const [maxDepth, setMaxDepth] = useState(DEFAULT_MAX_DEPTH);
@@ -126,6 +134,19 @@ export default function Controls({
       </label>
       <button type="submit" className="primary" disabled={loading || !name.trim()}>
         {loading ? "Analysing…" : "Analyse dependencies"}
+      </button>
+      <button
+        type="button"
+        className="secondary"
+        onClick={onReloadMetadata}
+        disabled={!canReloadMetadata || loading || reloading}
+        title={
+          canReloadMetadata
+            ? "Re-check the local repository for the CDS and table objects in the current view, adopt manually added definitions, re-parse stored sources and rebuild the storage index. Never contacts SAP."
+            : "Run an analysis first"
+        }
+      >
+        {reloading ? "Reloading…" : "Reload metadata"}
       </button>
       <p className="hint">
         Resolves objects through SAP repository search, reads the typed source, and renders the

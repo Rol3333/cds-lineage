@@ -4,6 +4,8 @@ import { join, relative, sep } from "node:path";
 import type { CacheMode } from "@cds-visualiser/shared";
 import { normalizeLogger, type Logger } from "../logging/logger.js";
 import { decodeSource } from "../adt/decode.js";
+import { buildDerivedArtifacts } from "../parser/derive.js";
+import { extractSources } from "../parser/extract-sources.js";
 import { EXTRACTOR_VERSION, PARSER_NAME, PARSER_VERSION } from "../parser/version.js";
 import { writeFileAtomic, writeJsonAtomic } from "./atomic.js";
 import { sha256 } from "./hash.js";
@@ -34,6 +36,19 @@ const SCHEMA_VERSION = 1;
 const METADATA_FILE = "metadata.json";
 const PARSED_FILE = "parsed.json";
 const DEPENDENCIES_FILE = "dependencies.json";
+
+/** Source artifacts a manually added object directory may contain. */
+const ORPHAN_SOURCE_ARTIFACTS = ["source.asddls", "source.table", "source.structure"] as const;
+
+/** Object type/format implied by each adoptable source artifact. */
+const ORPHAN_ARTIFACT_SHAPES: Record<
+  (typeof ORPHAN_SOURCE_ARTIFACTS)[number],
+  { objectType: string; objectSubtype?: string; format: "asddls" | "table" | "structure" }
+> = {
+  "source.asddls": { objectType: "DDLS", format: "asddls" },
+  "source.table": { objectType: "TABL", format: "table" },
+  "source.structure": { objectType: "TABL", objectSubtype: "DS", format: "structure" },
+};
 
 /**
  * Ordinary-file cache of SAP objects plus a versioned JSON lookup index.
@@ -343,6 +358,208 @@ export class FileSystemRepository {
   /** Rebuild the JSON index from per-object metadata files. */
   async rebuildIndex(): Promise<RepositoryIndex> {
     return this.withIndexLock(() => this.scanAndWriteIndex());
+  }
+
+  /**
+   * Adopt object directories that contain a source artifact but no
+   * `metadata.json` — e.g. definitions added manually to the storage tree.
+   *
+   * The object name is recovered from the directory name; a directory is only
+   * adopted when its name round-trips through `objectKey()` (so namespace
+   * `~` and hash-suffixed lossy names are skipped rather than guessed) and
+   * matches the SAP object-name shape. Each adopted object is parsed (CDS)
+   * and persisted through the normal `saveObject` path, which also updates
+   * the index.
+   */
+  async adoptOrphanObjects(): Promise<RepositoryIndexEntry[]> {
+    const adopted: RepositoryIndexEntry[] = [];
+    const packagesDir = join(this.systemDir, "packages");
+    if (!existsSync(packagesDir)) return adopted;
+
+    const packages = await readdir(packagesDir, { withFileTypes: true });
+    for (const pkg of packages) {
+      if (!pkg.isDirectory()) continue;
+      const objectsDir = join(packagesDir, pkg.name, "objects");
+      if (!existsSync(objectsDir)) continue;
+
+      const objectEntries = await readdir(objectsDir, { withFileTypes: true });
+      for (const objectEntry of objectEntries) {
+        if (objectEntry.isDirectory()) {
+          const objectDir = join(objectsDir, objectEntry.name);
+          if (existsSync(join(objectDir, METADATA_FILE))) continue;
+
+          const artifact = ORPHAN_SOURCE_ARTIFACTS.find((name) => existsSync(join(objectDir, name)));
+          if (!artifact) continue;
+
+          try {
+            const entry = await this.adoptOrphanObject(pkg.name, objectEntry.name, artifact);
+            if (entry) adopted.push(entry);
+          } catch (err) {
+            this.logger.warn(
+              `Could not adopt manually added object directory ${objectDir}: ${errorMessage(err)}`,
+              {
+                event: "repo.adopt.failed",
+                objectDir,
+                err,
+              },
+            );
+          }
+          continue;
+        }
+
+        // Loose source file placed directly under `objects/` (no per-object
+        // directory). The object name is recovered from the source itself.
+        if (
+          objectEntry.isFile() &&
+          (ORPHAN_SOURCE_ARTIFACTS as readonly string[]).includes(objectEntry.name.toLowerCase())
+        ) {
+          try {
+            const entry = await this.adoptLooseSource(
+              pkg.name,
+              objectEntry.name as (typeof ORPHAN_SOURCE_ARTIFACTS)[number],
+            );
+            if (entry) adopted.push(entry);
+          } catch (err) {
+            this.logger.warn(
+              `Could not adopt manually added source file ${join(objectsDir, objectEntry.name)}: ${errorMessage(err)}`,
+              {
+                event: "repo.adopt.failed",
+                objectDir: join(objectsDir, objectEntry.name),
+                err,
+              },
+            );
+          }
+        }
+      }
+    }
+    return adopted;
+  }
+
+  /**
+   * Adopt a loose `source.*` file placed directly under
+   * `packages/<pkg>/objects/` (no per-object directory). The object name is
+   * extracted from the source itself (`define view entity X …` /
+   * `define table x { … }`). The file is left in place; later reloads skip it
+   * once the object is indexed.
+   */
+  private async adoptLooseSource(
+    packageDirName: string,
+    artifact: (typeof ORPHAN_SOURCE_ARTIFACTS)[number],
+  ): Promise<RepositoryIndexEntry | null> {
+    const source = decodeSource(
+      await readFile(join(this.systemDir, "packages", packageDirName, "objects", artifact)),
+    );
+    const extracted = extractSources(source);
+    const rawName = extracted.objectName?.trim();
+    if (!rawName) {
+      this.logger.warn(
+        `Skipping manually added source file "${artifact}" in package ${packageDirName}: no object definition name could be extracted from the source.`,
+        {
+          event: "repo.adopt.skipped",
+          objectDirName: artifact,
+          packageName: packageDirName,
+          systemKey: this.system.key,
+        },
+      );
+      return null;
+    }
+
+    const canonical = rawName.toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]{0,29}$/.test(canonical)) {
+      this.logger.warn(
+        `Skipping manually added source file "${artifact}" in package ${packageDirName}: extracted name "${rawName}" is not a valid SAP object name.`,
+        {
+          event: "repo.adopt.skipped",
+          objectDirName: artifact,
+          packageName: packageDirName,
+          extractedName: rawName,
+          systemKey: this.system.key,
+        },
+      );
+      return null;
+    }
+
+    // Idempotency: once the object is indexed (from this file or a proper
+    // object directory), the loose file is left alone.
+    const index = await this.ensureIndex();
+    if (index.objects.some((candidate) => candidate.canonicalName === canonical)) {
+      this.logger.debug(
+        `Loose source file "${artifact}" in package ${packageDirName} matches already indexed ${canonical}; skipping adoption.`,
+        {
+          event: "repo.adopt.skipped",
+          objectDirName: artifact,
+          packageName: packageDirName,
+          reason: "already-indexed",
+          systemKey: this.system.key,
+        },
+      );
+      return null;
+    }
+
+    return this.persistAdoptedObject(packageDirName, canonical, artifact, source);
+  }
+
+  private async adoptOrphanObject(
+    packageDirName: string,
+    objectDirName: string,
+    artifact: (typeof ORPHAN_SOURCE_ARTIFACTS)[number],
+  ): Promise<RepositoryIndexEntry | null> {
+    const canonical = objectDirName.toUpperCase();
+
+    // Only adopt directories whose name reversibly encodes the object name.
+    if (objectKey(canonical) !== objectDirName || !/^[A-Z][A-Z0-9_]{0,29}$/.test(canonical)) {
+      this.logger.warn(
+        `Skipping manually added object directory "${objectDirName}": the directory name does not encode a valid SAP object name.`,
+        { event: "repo.adopt.skipped", objectDirName, systemKey: this.system.key },
+      );
+      return null;
+    }
+
+    const source = decodeSource(await readFile(join(this.objectDirFor(packageDirName, canonical), artifact)));
+    return this.persistAdoptedObject(packageDirName, canonical, artifact, source);
+  }
+
+  private async persistAdoptedObject(
+    packageDirName: string,
+    canonical: string,
+    artifact: (typeof ORPHAN_SOURCE_ARTIFACTS)[number],
+    source: string,
+  ): Promise<RepositoryIndexEntry> {
+    const shape = ORPHAN_ARTIFACT_SHAPES[artifact];
+    const packageName = packageDirName === "_unassigned" ? undefined : packageDirName;
+
+    let parsed;
+    let dependencies;
+    if (shape.objectType === "DDLS") {
+      ({ parsed, dependencies } = buildDerivedArtifacts(source, canonical));
+    }
+
+    const saved = await this.saveObject({
+      name: canonical,
+      canonicalName: canonical,
+      objectType: shape.objectType,
+      objectSubtype: shape.objectSubtype,
+      packageName,
+      metadataOnly: false,
+      source,
+      sourceArtifact: artifact,
+      sourceFormat: shape.format,
+      retrievalSource: "manual-import",
+      cacheMode: "cache-only",
+      candidates: [],
+      parsed,
+      dependencies,
+    });
+
+    this.logger.info("Adopted manually added object definition", {
+      event: "repo.adopted",
+      object: canonical,
+      objectType: shape.objectType,
+      packageName: packageName ?? "_unassigned",
+      sourceArtifact: artifact,
+      systemKey: this.system.key,
+    });
+    return this.entryFor(this.objectDirFor(packageName, canonical), saved.metadata);
   }
 
   /** Load the index, rebuilding it if missing/malformed/stale. */

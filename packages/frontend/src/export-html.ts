@@ -13,6 +13,11 @@ export interface ExportHtmlOptions {
   showAssociations?: boolean;
   systemKey?: string;
   fixtureMode?: boolean;
+  /**
+   * "all" (default) exports the graph image plus the objects, relationships,
+   * and diagnostics inventory. "graph-only" exports just the graph image.
+   */
+  mode?: "all" | "graph-only";
 }
 
 /**
@@ -21,12 +26,16 @@ export interface ExportHtmlOptions {
  * of nodes, relationships, and diagnostics.
  */
 export async function exportGraphHtml(options: ExportHtmlOptions): Promise<string> {
-  const { graph, element, viewState, showAssociations, systemKey, fixtureMode } = options;
+  const { graph, element, viewState, showAssociations, systemKey, fixtureMode, mode = "all" } =
+    options;
   const image = await captureGraph(element, graph, viewState, showAssociations);
-  const html = renderHtml(graph, image, systemKey, fixtureMode);
+  const html = renderHtml(graph, image, systemKey, fixtureMode, mode);
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
-  const filename = `${safeFilename(graph.rootId)}-dependency-graph.html`;
+  const filename =
+    mode === "graph-only"
+      ? `${safeFilename(graph.rootId)}-graph.html`
+      : `${safeFilename(graph.rootId)}-dependency-graph.html`;
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
@@ -121,6 +130,7 @@ function renderHtml(
   image: string,
   systemKey: string | undefined,
   fixtureMode: boolean | undefined,
+  mode: "all" | "graph-only",
 ): string {
   const title = `${graph.rootId} — CDS dependency graph`;
   const diagnostics = graph.diagnostics ?? [];
@@ -171,7 +181,13 @@ function renderHtml(
     </div>
   </header>
 
-  <div class="summary">
+${
+  mode === "graph-only"
+    ? `  <div class="graph"><img src="${image}" alt="Dependency graph for ${escapeHtml(graph.rootId)}"></div>
+</main>
+</body>
+</html>`
+    : `  <div class="summary">
     <div><strong>${graph.nodes.length}</strong><span class="muted">objects</span></div>
     <div><strong>${graph.edges.length}</strong><span class="muted">relationships</span></div>
     <div><strong>${diagnostics.length}</strong><span class="muted">issues</span></div>
@@ -190,7 +206,8 @@ function renderHtml(
   ${diagnostics.length > 0 ? renderDiagnostics(diagnostics) : '<p class="muted">No structured diagnostics.</p>'}
 </main>
 </body>
-</html>`;
+</html>`
+}`;
 }
 
 function renderNodeTable(nodes: DependencyNode[]): string {

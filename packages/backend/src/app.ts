@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
-import type { AnalyzeRequest, CacheMode, ObjectSource } from "@cds-visualiser/shared";
+import type {
+  AnalyzeRequest,
+  CacheMode,
+  ObjectSource,
+  ReloadMetadataResult,
+} from "@cds-visualiser/shared";
 import {
   DEFAULT_CONCURRENCY,
   DEFAULT_MAX_DEPTH,
@@ -43,6 +48,13 @@ export interface AppDeps {
    * real ADT mode so the UI content panel can show stored CDS sources.
    */
   sourceReader?: (name: string) => Promise<ObjectSource | null>;
+  /**
+   * Re-checks the local repository for object definitions — including ones
+   * added manually to the storage tree — re-parses stored CDS sources and
+   * rebuilds the repository index. Supplied in real ADT mode; fixture mode
+   * omits it.
+   */
+  reloadMetadata?: (names: string[]) => Promise<ReloadMetadataResult>;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -198,6 +210,52 @@ export function createApp(deps: AppDeps): Express {
         err,
         status: 500,
         object: name,
+      });
+      res.status(500).json({
+        error: {
+          code: "internal-error",
+          message: err instanceof Error ? err.message : String(err),
+        },
+      });
+    }
+  });
+
+  app.post("/api/reload-metadata", async (req: Request, res: Response) => {
+    if (!deps.reloadMetadata) {
+      res.status(400).json({
+        error: {
+          code: "unavailable",
+          message: "Metadata reload is unavailable in this backend mode.",
+        },
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Partial<{ names: unknown }>;
+    const rawNames = Array.isArray(body.names) ? body.names : null;
+    if (!rawNames || rawNames.some((name) => typeof name !== "string")) {
+      res.status(400).json({
+        error: {
+          code: "invalid-names",
+          message: "Body must contain a 'names' array of object names.",
+        },
+      });
+      return;
+    }
+
+    const names = rawNames
+      .map((name) => (name as string).trim())
+      .filter((name) => name.length > 0)
+      .slice(0, 1000);
+
+    try {
+      const result = await deps.reloadMetadata(names);
+      res.json(result);
+    } catch (err) {
+      logger?.error("Metadata reload failed", {
+        event: "http.error",
+        err,
+        status: 500,
       });
       res.status(500).json({
         error: {

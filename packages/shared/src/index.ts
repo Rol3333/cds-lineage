@@ -297,6 +297,50 @@ export interface AnalyzeRequest {
   cacheMode?: CacheMode;
 }
 
+/** Request body for `POST /api/reload-metadata`. */
+export interface ReloadMetadataRequest {
+  /** Object names (CDS/DDIC) currently visible in the graph view. */
+  names: string[];
+}
+
+/** Per-object outcome of a metadata reload. */
+export type ReloadMetadataStatus =
+  | /** Source (re)parsed and derived artifacts regenerated. */
+    "reloaded"
+  | /** Object was adopted into the repository from a manually added directory. */
+    "adopted"
+  | /** Cached copy is present and its derived artifacts are current. */
+    "unchanged"
+  | /** No stored definition exists for this name in the local repository. */
+    "not-in-cache"
+  | /** Name failed validation and was not processed. */
+    "invalid-name"
+  | /** Processing the object failed; the message explains why. */
+    "error";
+
+export interface ReloadMetadataEntry {
+  name: string;
+  status: ReloadMetadataStatus;
+  objectType?: string;
+  message?: string;
+}
+
+/** Response body for `POST /api/reload-metadata`. */
+export interface ReloadMetadataResult {
+  systemKey?: string;
+  /** Objects in the repository index after the rebuild. */
+  indexObjectCount: number;
+  /** Object directories adopted from manually added source files. */
+  adopted: number;
+  /** Objects whose parsed/dependency artifacts were regenerated from source. */
+  reparsed: number;
+  /** Requested objects whose stored definition was already current. */
+  unchanged: number;
+  /** Requested objects with no stored definition. */
+  missing: number;
+  results: ReloadMetadataEntry[];
+}
+
 /**
  * Canonicalize an object name for use as a stable node id.
  */

@@ -1,4 +1,4 @@
-import type { CacheMode, ObjectSource } from "@cds-visualiser/shared";
+import type { CacheMode, ObjectSource, ReloadMetadataResult } from "@cds-visualiser/shared";
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { AdtObjectProvider } from "./adt/adt-resolver.js";
@@ -9,6 +9,8 @@ import { createLogging } from "./logging/logger.js";
 import { EXTRACTOR_VERSION, PARSER_NAME, PARSER_VERSION } from "./parser/version.js";
 import { CachingObjectProvider } from "./repository/caching-provider.js";
 import { FileSystemRepository } from "./repository/repository.js";
+import { reloadMetadata } from "./repository/reload-metadata.js";
+import { validateObjectName } from "./adt/validate.js";
 import type { ObjectProvider } from "./adt/types.js";
 
 const config = loadConfig();
@@ -33,6 +35,8 @@ async function buildProvider(): Promise<{
   providerForMode?: (mode: CacheMode) => ObjectProvider;
   /** Serves one object's stored source from the local repository. */
   sourceReader?: (name: string) => Promise<ObjectSource | null>;
+  /** Re-checks the local repository and re-parses stored CDS sources. */
+  metadataReloader?: (names: string[]) => Promise<ReloadMetadataResult>;
   fixtureMode: boolean;
 }> {
   if (config.fixtureDir) {
@@ -81,15 +85,24 @@ async function buildProvider(): Promise<{
     };
   };
 
+  const metadataReloader = (names: string[]): Promise<ReloadMetadataResult> =>
+    reloadMetadata(names, {
+      repository,
+      validate: validateObjectName,
+      logger: logging.app,
+    });
+
   return {
     provider: providerForMode(config.cacheMode),
     providerForMode,
     sourceReader,
+    metadataReloader,
     fixtureMode: false,
   };
 }
 
-const { provider, providerForMode, sourceReader, fixtureMode } = await buildProvider().catch(async (err: unknown) => {
+const { provider, providerForMode, sourceReader, metadataReloader, fixtureMode } =
+  await buildProvider().catch(async (err: unknown) => {
   log.fatal("Backend startup failed", { event: "app.startup.failed", err });
   await closeLogging();
   process.exit(1);
@@ -99,6 +112,7 @@ const app = createApp({
   provider,
   providerForMode,
   sourceReader,
+  reloadMetadata: metadataReloader,
   fixtureMode,
   cacheMode: fixtureMode ? undefined : config.cacheMode,
   systemKey: fixtureMode ? undefined : config.system.key,

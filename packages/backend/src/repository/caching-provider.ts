@@ -1,15 +1,10 @@
 import type { CacheMode, SourceFormat } from "@cds-visualiser/shared";
 import type { ObjectProvider, ObjectReadResult } from "../adt/types.js";
 import { normalizeLogger, redactText, type Logger } from "../logging/logger.js";
-import { extractSources } from "../parser/extract-sources.js";
-import { EXTRACTOR_VERSION, PARSER_NAME, PARSER_VERSION } from "../parser/version.js";
+import { buildDerivedArtifacts } from "../parser/derive.js";
 import { sha256 } from "./hash.js";
 import type { FileSystemRepository } from "./repository.js";
-import type {
-  CachedObject,
-  DependenciesArtifact,
-  ParsedArtifact,
-} from "./types.js";
+import type { CachedObject } from "./types.js";
 
 export interface CachingProviderOptions {
   repository: FileSystemRepository;
@@ -190,23 +185,11 @@ export class CachingObjectProvider implements ObjectProvider {
     const sourceHash = sha256(source);
     const { artifact, format } = resolveArtifact(result);
 
-    let parsed: ParsedArtifact | undefined;
-    let dependencies: DependenciesArtifact | undefined;
+    let parsed;
+    let dependencies;
 
     if ((result.objectType ?? "").toUpperCase() === "DDLS") {
-      const extracted = extractSources(source);
-      parsed = {
-        schemaVersion: 1,
-        object: { name: result.canonicalName, type: "DDLS" },
-        sourceHash,
-        parser: { name: PARSER_NAME, version: PARSER_VERSION, extractorVersion: EXTRACTOR_VERSION },
-        definitionKinds: extracted.definitionKinds,
-        sources: extracted.sources,
-        columns: extracted.columns,
-        associations: extracted.associations,
-        parseErrors: extracted.parseErrors,
-      };
-      dependencies = this.dependenciesFrom(extracted.sources, sourceHash);
+      ({ parsed, dependencies } = buildDerivedArtifacts(source, result.canonicalName));
     }
 
     return this.repository.saveObject({
@@ -231,49 +214,11 @@ export class CachingObjectProvider implements ObjectProvider {
 
   private async regenerate(cached: CachedObject): Promise<CachedObject> {
     if (!cached.source) return cached;
-    const extracted = extractSources(cached.source);
-    const sourceHash = sha256(cached.source);
-    const parsed: ParsedArtifact = {
-      schemaVersion: 1,
-      object: { name: cached.metadata.object.canonicalName, type: "DDLS" },
-      sourceHash,
-      parser: { name: PARSER_NAME, version: PARSER_VERSION, extractorVersion: EXTRACTOR_VERSION },
-      definitionKinds: extracted.definitionKinds,
-      sources: extracted.sources,
-      columns: extracted.columns,
-      associations: extracted.associations,
-      parseErrors: extracted.parseErrors,
-    };
-    const dependencies = this.dependenciesFrom(extracted.sources, sourceHash);
+    const { parsed, dependencies } = buildDerivedArtifacts(
+      cached.source,
+      cached.metadata.object.canonicalName,
+    );
     return this.repository.saveDerived(cached.metadata.object.canonicalName, parsed, dependencies);
-  }
-
-  private dependenciesFrom(
-    sources: Array<{
-      name: string;
-      role: string;
-      joinType?: string;
-      alias?: string;
-      relationship?: { usedInProjection?: boolean };
-    }>,
-    sourceHash: string,
-  ): DependenciesArtifact {
-    return {
-      schemaVersion: 1,
-      sourceHash,
-      extractorVersion: EXTRACTOR_VERSION,
-      dependencies: sources.map((source) => ({
-        name: source.name,
-        canonicalName: source.name.toUpperCase(),
-        role: source.role,
-        joinType: source.joinType,
-        alias: source.alias,
-        usedInProjection: source.relationship?.usedInProjection,
-        // Types are confirmed later by the resolver; the graph carries them.
-        objectType: null,
-        resolution: "unknown" as const,
-      })),
-    };
   }
 
   private toResult(cached: CachedObject, cacheHit: boolean): ObjectReadResult {
