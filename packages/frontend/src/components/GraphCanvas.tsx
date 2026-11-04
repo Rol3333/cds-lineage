@@ -16,13 +16,7 @@ import {
   type TracePath,
   type ViewState,
 } from "../view-model";
-import type {
-  ChipFlowData,
-  ClusterFlowData,
-  RelationshipEdgeData,
-} from "../layout/to-react-flow";
-import AssociationChipNode from "./AssociationChipNode";
-import AssociationClusterNode from "./AssociationClusterNode";
+import type { RelationshipEdgeData } from "../layout/to-react-flow";
 import DependencyNodeCard from "./DependencyNodeCard";
 import GraphLegend from "./GraphLegend";
 import RelationshipEdge from "./RelationshipEdge";
@@ -30,8 +24,6 @@ import { GraphActionsContext } from "./GraphActionsContext";
 
 const nodeTypes: NodeTypes = {
   card: DependencyNodeCard,
-  chip: AssociationChipNode,
-  cluster: AssociationClusterNode,
 };
 const edgeTypes: EdgeTypes = { relationship: RelationshipEdge };
 const HEIGHT_CHANGE_THRESHOLD = 12;
@@ -46,7 +38,10 @@ interface GraphCanvasProps {
   onClearSelection: () => void;
   onViewEdges?: (edges: MergedEdge[]) => void;
   onPinNode?: (id: string, position: { x: number; y: number }) => void;
-  onToggleCluster?: (clusterId: string) => void;
+  /** Reports the laid-out node boxes whenever the layout result changes. */
+  onNodesLaidOut?: (
+    boxes: Record<string, { x: number; y: number; width: number; height: number }>,
+  ) => void;
 }
 
 function edgeMatchesSet(
@@ -66,7 +61,7 @@ export default function GraphCanvas({
   onClearSelection,
   onViewEdges,
   onPinNode,
-  onToggleCluster,
+  onNodesLaidOut,
 }: GraphCanvasProps) {
   const [base, setBase] = useState<BuildFlowResult>({
     nodes: [],
@@ -91,7 +86,6 @@ export default function GraphCanvas({
     expanded,
     removed,
     roots,
-    collapsedClusters,
     pinned,
   } = viewState;
 
@@ -108,7 +102,6 @@ export default function GraphCanvas({
           expanded,
           removed,
           roots,
-          collapsedClusterIds: collapsedClusters,
           pinnedPositions: pinned,
           cardHeights,
         });
@@ -126,7 +119,6 @@ export default function GraphCanvas({
     },
     [
       associationMode,
-      collapsedClusters,
       expanded,
       graph,
       onViewEdges,
@@ -140,6 +132,24 @@ export default function GraphCanvas({
     measuredRelayouts.current = 0;
     void runLayout();
   }, [runLayout]);
+
+  // Report laid-out node boxes (used by the JSON/HTML export for positions).
+  useEffect(() => {
+    if (!onNodesLaidOut) return;
+    const boxes: Record<
+      string,
+      { x: number; y: number; width: number; height: number }
+    > = {};
+    for (const node of base.nodes) {
+      boxes[node.id] = {
+        x: node.position.x,
+        y: node.position.y,
+        width: node.width ?? 0,
+        height: node.height ?? 0,
+      };
+    }
+    onNodesLaidOut(boxes);
+  }, [base, onNodesLaidOut]);
 
   useEffect(() => {
     hasFitted.current = false;
@@ -213,40 +223,22 @@ export default function GraphCanvas({
   }, [base, flowInstance, runLayout]);
 
   const { nodes, edges } = useMemo(() => {
-    const selectedEdge = viewState.selectedEdgeId
-      ? base.edges.find((edge) => {
-          const data = edge.data as RelationshipEdgeData | undefined;
-          return (
-            edge.id === viewState.selectedEdgeId ||
-            data?.memberIds.includes(viewState.selectedEdgeId ?? "")
-          );
-        })
-      : undefined;
-    const highlighted = new Set<string>();
-    if (selectedEdge) {
-      highlighted.add(selectedEdge.source);
-      highlighted.add(selectedEdge.target);
-    }
+  const selectedEdge = viewState.selectedEdgeId
+    ? base.edges.find((edge) => {
+        const data = edge.data as RelationshipEdgeData | undefined;
+        return (
+          edge.id === viewState.selectedEdgeId ||
+          data?.memberIds.includes(viewState.selectedEdgeId ?? "")
+        );
+      })
+    : undefined;
+  const highlighted = new Set<string>();
+  if (selectedEdge) {
+    highlighted.add(selectedEdge.source);
+    highlighted.add(selectedEdge.target);
+  }
 
-    let selectionVisualId: string | null = null;
-    if (viewState.selectedNodeId) {
-      const match = base.nodes.find((node) => {
-        const data = node.data as Record<string, unknown>;
-        const kind = data.nodeKind;
-        if (kind === "chip") {
-          return (data as unknown as ChipFlowData).chip.nodeId === viewState.selectedNodeId;
-        }
-        if (kind === "cluster") {
-          const cluster = (data as unknown as ClusterFlowData).cluster;
-          return (
-            cluster.parentId === viewState.selectedNodeId ||
-            cluster.targets.some((chip) => chip.nodeId === viewState.selectedNodeId)
-          );
-        }
-        return node.id === viewState.selectedNodeId;
-      });
-      selectionVisualId = match?.id ?? null;
-    }
+  const selectionVisualId: string | null = viewState.selectedNodeId ?? null;
 
     const focus =
       selectionVisualId && !viewState.selectedEdgeId
@@ -257,15 +249,7 @@ export default function GraphCanvas({
     return {
       nodes: base.nodes.map((node) => {
         const data = node.data as Record<string, unknown>;
-        const kind = data.nodeKind;
-        const selected =
-          node.id === viewState.selectedNodeId ||
-          (kind === "chip" &&
-            (data as unknown as ChipFlowData).chip.nodeId ===
-              viewState.selectedNodeId) ||
-          (kind === "cluster" &&
-            (data as unknown as ClusterFlowData).cluster.parentId ===
-              viewState.selectedNodeId);
+        const selected = node.id === viewState.selectedNodeId;
         const faded = trace
           ? !trace.nodes.has(node.id)
           : focus
@@ -285,7 +269,7 @@ export default function GraphCanvas({
         return {
           ...node,
           selected,
-          draggable: kind === "card",
+          draggable: data.nodeKind === "card",
           data: {
             ...data,
             highlighted: highlighted.has(node.id),
@@ -334,8 +318,8 @@ export default function GraphCanvas({
   }, [base, tracePath, viewState.selectedEdgeId, viewState.selectedNodeId]);
 
   const actions = useMemo(
-    () => ({ onSelectNode, onSelectEdge, onToggleCluster }),
-    [onSelectEdge, onSelectNode, onToggleCluster],
+    () => ({ onSelectNode, onSelectEdge }),
+    [onSelectEdge, onSelectNode],
   );
 
   return (
@@ -361,16 +345,7 @@ export default function GraphCanvas({
           onNodeDragStop={(_, node) => {
             onPinNode?.(node.id, node.position);
           }}
-          onNodeClick={(_, node) => {
-            const data = node.data as Record<string, unknown>;
-            if (data.nodeKind === "chip") {
-              onSelectNode((data as unknown as ChipFlowData).chip.nodeId);
-            } else if (data.nodeKind === "cluster") {
-              onSelectNode((data as unknown as ClusterFlowData).cluster.parentId);
-            } else {
-              onSelectNode(node.id);
-            }
-          }}
+          onNodeClick={(_, node) => onSelectNode(node.id)}
           onEdgeClick={(_, edge) => onSelectEdge(edge.id)}
           onPaneClick={onClearSelection}
         >

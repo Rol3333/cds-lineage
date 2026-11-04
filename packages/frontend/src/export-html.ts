@@ -81,7 +81,6 @@ async function captureGraph(
         expanded: viewState.expanded,
         removed: viewState.removed,
         roots: viewState.roots,
-        collapsedClusterIds: viewState.collapsedClusters,
         pinnedPositions: viewState.pinned,
       })
     : await buildFlow(graph, { showAssociations: showAssociations ?? true });

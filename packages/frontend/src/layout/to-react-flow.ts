@@ -1,12 +1,7 @@
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { ElkEdgeSection, ElkNode } from "elkjs/lib/elk-api";
 import type { DependencyNode } from "@cds-visualiser/shared";
-import type {
-  AssociationCluster,
-  ChipNode,
-  ClusteredGraph,
-  MergedEdge,
-} from "../view-model";
+import type { MergedEdge, PresentationGraph } from "../view-model";
 import { joinTypeLabel, relationshipKindLabel } from "../format";
 import type { ElkGraphBuild } from "./to-elk-graph";
 
@@ -31,21 +26,7 @@ export interface CardFlowData extends DependencyNode, PortedNodeData {
   highlighted?: boolean;
 }
 
-export interface ChipFlowData extends PortedNodeData {
-  nodeKind: "chip";
-  chip: ChipNode;
-  highlighted?: boolean;
-}
-
-export interface ClusterFlowData extends PortedNodeData {
-  nodeKind: "cluster";
-  cluster: AssociationCluster;
-  parentName: string;
-  collapsed: boolean;
-  highlighted?: boolean;
-}
-
-export type GraphFlowNodeData = CardFlowData | ChipFlowData | ClusterFlowData;
+export type GraphFlowNodeData = CardFlowData;
 
 export interface RelationshipEdgeData {
   label: string;
@@ -53,7 +34,6 @@ export interface RelationshipEdgeData {
   unused: boolean;
   edgeClass: MergedEdge["edgeClass"];
   count: number;
-  targetCount?: number;
   condition?: string;
   path?: string;
   labelX?: number;
@@ -68,15 +48,7 @@ export interface RelationshipEdgeData {
 export interface ToReactFlowOptions {
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
-  collapsedClusterIds?: ReadonlySet<string>;
   pinnedPositions?: Readonly<Record<string, { x: number; y: number }>>;
-}
-
-function visualId(
-  id: string,
-  chipByNodeId: ReadonlyMap<string, string>,
-): string {
-  return chipByNodeId.get(id) ?? id;
 }
 
 function matchesEdgeId(edge: MergedEdge, id: string | null | undefined): boolean {
@@ -214,9 +186,7 @@ function edgeLabel(edge: MergedEdge): string {
     parts.push(relationshipKindLabel(kind));
   }
 
-  if (edge.clusterId) {
-    parts.push(`${edge.targetCount ?? edge.count} targets`);
-  } else if (relationship?.alias) {
+  if (relationship?.alias) {
     parts.push(relationship.alias);
   }
   if (edge.unused) parts.push("unused");
@@ -245,118 +215,61 @@ function edgeDash(edge: MergedEdge): string | undefined {
  * for interaction and selection but are not used to compute the path.
  */
 export function toReactFlow(
-  clustered: ClusteredGraph,
+  presentation: PresentationGraph,
   build: ElkGraphBuild,
   laid: ElkNode,
   options: ToReactFlowOptions = {},
 ): { nodes: Node[]; edges: Edge[] } {
   const laidById = new Map((laid.children ?? []).map((node) => [node.id, node]));
-  const chipByNodeId = new Map(
-    clustered.chips.map((chip) => [chip.nodeId, chip.id]),
-  );
-  const cardById = new Map(clustered.cards.map((card) => [card.id, card]));
-  const chipById = new Map(clustered.chips.map((chip) => [chip.id, chip]));
-  const clusterById = new Map(clustered.clusters.map((cluster) => [cluster.id, cluster]));
+  const cardById = new Map(presentation.cards.map((card) => [card.id, card]));
 
   const outgoing = new Map<string, string[]>();
   const incoming = new Map<string, string[]>();
-  for (const edge of clustered.edges) {
+  for (const edge of presentation.edges) {
     if (!build.includedEdgeIds.has(edge.id)) continue;
     const ports = build.edgePorts.get(edge.id);
     if (!ports) continue;
-    const from = visualId(edge.from, chipByNodeId);
-    const to = visualId(edge.to, chipByNodeId);
-    const out = outgoing.get(from);
+    const out = outgoing.get(edge.from);
     if (out) out.push(ports.sourcePort);
-    else outgoing.set(from, [ports.sourcePort]);
-    const inc = incoming.get(to);
+    else outgoing.set(edge.from, [ports.sourcePort]);
+    const inc = incoming.get(edge.to);
     if (inc) inc.push(ports.targetPort);
-    else incoming.set(to, [ports.targetPort]);
+    else incoming.set(edge.to, [ports.targetPort]);
   }
 
-  const selectedEdge = clustered.edges.find((edge) =>
+  const selectedEdge = presentation.edges.find((edge) =>
     matchesEdgeId(edge, options.selectedEdgeId),
   );
   const highlighted = new Set<string>();
   if (selectedEdge) {
-    highlighted.add(visualId(selectedEdge.from, chipByNodeId));
-    highlighted.add(visualId(selectedEdge.to, chipByNodeId));
+    highlighted.add(selectedEdge.from);
+    highlighted.add(selectedEdge.to);
   }
 
   const nodes: Node[] = [];
   for (const [id, node] of laidById) {
     const kind = build.nodeKind.get(id);
-    if (!kind) continue;
+    if (kind !== "card") continue;
+    const card = cardById.get(id);
+    if (!card) continue;
     const sourcePorts = portSpecs(outgoing.get(id) ?? [], "right");
     const targetPorts = portSpecs(incoming.get(id) ?? [], "left");
-    const isHighlighted = highlighted.has(id);
-
-    if (kind === "card") {
-      const card = cardById.get(id);
-      if (!card) continue;
-      const selected = id === options.selectedNodeId;
-      const data: CardFlowData = {
-        ...card,
-        nodeKind: "card",
-        sourcePorts,
-        targetPorts,
-        highlighted: isHighlighted,
-      };
-      nodes.push({
-        id,
-        type: "card",
-        position: { x: node.x ?? 0, y: node.y ?? 0 },
-        width: node.width,
-        height: node.height,
-        selected,
-        data: data as unknown as Record<string, unknown>,
-      });
-    } else if (kind === "chip") {
-      const chip = chipById.get(id);
-      if (!chip) continue;
-      const selected =
-        id === options.selectedNodeId || chip.nodeId === options.selectedNodeId;
-      const data: ChipFlowData = {
-        nodeKind: "chip",
-        chip,
-        sourcePorts,
-        targetPorts,
-        highlighted: isHighlighted,
-      };
-      nodes.push({
-        id,
-        type: "chip",
-        position: { x: node.x ?? 0, y: node.y ?? 0 },
-        width: node.width,
-        height: node.height,
-        selected,
-        data: data as unknown as Record<string, unknown>,
-      });
-    } else {
-      const cluster = clusterById.get(id);
-      if (!cluster) continue;
-      const selected =
-        id === options.selectedNodeId ||
-        cluster.parentId === options.selectedNodeId;
-      const data: ClusterFlowData = {
-        nodeKind: "cluster",
-        cluster,
-        parentName: cardById.get(cluster.parentId)?.name ?? cluster.parentId,
-        collapsed: options.collapsedClusterIds?.has(cluster.id) ?? false,
-        sourcePorts,
-        targetPorts,
-        highlighted: isHighlighted,
-      };
-      nodes.push({
-        id,
-        type: "cluster",
-        position: { x: node.x ?? 0, y: node.y ?? 0 },
-        width: node.width,
-        height: node.height,
-        selected,
-        data: data as unknown as Record<string, unknown>,
-      });
-    }
+    const data: CardFlowData = {
+      ...card,
+      nodeKind: "card",
+      sourcePorts,
+      targetPorts,
+      highlighted: highlighted.has(id),
+    };
+    nodes.push({
+      id,
+      type: "card",
+      position: { x: node.x ?? 0, y: node.y ?? 0 },
+      width: node.width,
+      height: node.height,
+      selected: id === options.selectedNodeId,
+      data: data as unknown as Record<string, unknown>,
+    });
   }
 
   const nodeBoxes = new Map<string, NodeBox>();
@@ -372,18 +285,16 @@ export function toReactFlow(
   }
 
   const laidEdges = new Map((laid.edges ?? []).map((edge) => [edge.id, edge]));
-  const edges: Edge[] = clustered.edges
+  const edges: Edge[] = presentation.edges
     .filter((edge) => build.includedEdgeIds.has(edge.id))
     .map((edge) => {
-      const from = visualId(edge.from, chipByNodeId);
-      const to = visualId(edge.to, chipByNodeId);
       const ports = build.edgePorts.get(edge.id);
       const sections = laidEdges.get(edge.id)?.sections;
-      const sourceBox = nodeBoxes.get(from);
-      const targetBox = nodeBoxes.get(to);
+      const sourceBox = nodeBoxes.get(edge.from);
+      const targetBox = nodeBoxes.get(edge.to);
       const pinned =
-        Boolean(options.pinnedPositions?.[from]) ||
-        Boolean(options.pinnedPositions?.[to]);
+        Boolean(options.pinnedPositions?.[edge.from]) ||
+        Boolean(options.pinnedPositions?.[edge.to]);
       const pathInfo =
         pinned && sourceBox && targetBox
           ? pinnedEdgePath(sourceBox, targetBox)
@@ -399,7 +310,6 @@ export function toReactFlow(
         unused: edge.unused,
         edgeClass: edge.edgeClass,
         count: edge.count,
-        targetCount: edge.targetCount,
         condition,
         path: pathInfo.path,
         labelX: pathInfo.labelX,
@@ -410,8 +320,8 @@ export function toReactFlow(
       };
       return {
         id: edge.id,
-        source: from,
-        target: to,
+        source: edge.from,
+        target: edge.to,
         sourceHandle: ports?.sourcePort,
         targetHandle: ports?.targetPort,
         type: "relationship",

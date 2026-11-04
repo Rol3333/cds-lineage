@@ -9,8 +9,8 @@ import type {
 import fixture from "../fixtures/zc-purreqitemcube-depth3.json";
 import { classifyEdge, classifyGraph, isAssociationUsed } from "./classify";
 import { filterGraph } from "./filter";
+import { flattenGraph } from "./flatten";
 import { mergeParallel } from "./merge-parallel";
-import { clusterGrid, clusterPrivate } from "./cluster-private";
 import {
   createDefaultViewState,
   type AssociationMode,
@@ -74,7 +74,6 @@ function state(
     removed: new Set(removed),
     roots,
     pinned: {},
-    collapsedClusters: new Set<string>(),
   };
 }
 
@@ -216,7 +215,7 @@ describe("mergeParallel", () => {
   });
 });
 
-describe("clusterPrivate", () => {
+describe("flattenGraph", () => {
   const nodes = ["A", "B", "C", "D", "E", "F"].map((id) =>
     node(id, id === "A" ? 0 : 1, id === "F" ? "table" : "cds"),
   );
@@ -228,47 +227,32 @@ describe("clusterPrivate", () => {
     edge("B->E", "B", "E", "association", true),
     edge("B->F", "B", "F", "association", true),
   ];
-  const clustered = clusterPrivate(
-    mergeParallel(filterGraph(classifyGraph(graph(nodes, edges)), state("all"))),
-  );
+  const merged = mergeParallel(filterGraph(classifyGraph(graph(nodes, edges)), state("all")));
+  const presentation = flattenGraph(merged);
 
-  it("clusters private targets and keeps shared targets as chips", () => {
-    expect(clustered.cards.map((item) => item.id)).toEqual(["A", "B"]);
-    expect(clustered.clusters.map((item) => item.id).sort()).toEqual([
-      "cluster:A",
-      "cluster:B",
+  it("keeps every visible object as a first-class card", () => {
+    expect(presentation.cards.map((item) => item.id)).toEqual([
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
     ]);
-    expect(
-      clustered.clusters.find((item) => item.parentId === "A")?.targetIds,
-    ).toEqual(["C", "D"]);
-    expect(clustered.chips.map((item) => item.nodeId)).toEqual(["E"]);
-    expect(clustered.hiddenNodeIds).toEqual(["C", "D", "F"]);
   });
 
-  it("replaces private relationships with one cluster edge", () => {
-    const clusterEdge = clustered.edges.find(
-      (item) => item.id === "cluster-edge:cluster:A",
-    )!;
-    expect(clusterEdge.from).toBe("A");
-    expect(clusterEdge.to).toBe("cluster:A");
-    expect(clusterEdge.count).toBe(2);
-    expect(clusterEdge.targetCount).toBe(2);
-    expect(clusterEdge.members.map((item) => item.id).sort()).toEqual([
+  it("keeps association relationships as direct edges", () => {
+    expect(presentation.edges.map((item) => item.id)).toEqual([
+      "merged:A->B:dataflow",
       "merged:A->C:association",
       "merged:A->D:association",
+      "merged:A->E:association",
+      "merged:B->E:association",
+      "merged:B->F:association",
     ]);
-    expect(
-      clustered.edges.find(
-        (item) => item.from === "A" && item.to === "E",
-      ),
-    ).toBeDefined();
-  });
-
-  it("uses a deterministic roughly 3:2 grid", () => {
-    expect(clusterGrid(1)).toMatchObject({ columns: 1, rows: 1 });
-    expect(clusterGrid(29)).toMatchObject({ columns: 3, rows: 10 });
-    expect(clusterGrid(72)).toMatchObject({ columns: 5, rows: 15 });
-    expect(clusterGrid(72).width / clusterGrid(72).height).toBeGreaterThan(1.3);
+    expect(presentation.edges.every((item) => !item.id.startsWith("cluster-edge:"))).toBe(
+      true,
+    );
   });
 });
 
@@ -277,7 +261,7 @@ describe("reference fixture", () => {
   const classified = classifyGraph(result.graph);
   const all = filterGraph(classified, createDefaultViewState(result.graph));
   const merged = mergeParallel(all);
-  const clustered = clusterPrivate(merged);
+  const presentation = flattenGraph(merged);
 
   it("reproduces the cached depth-3 graph counts", () => {
     expect(result.graph.nodes).toHaveLength(200);
@@ -292,18 +276,24 @@ describe("reference fixture", () => {
     expect(result.limitReached).toBe("max-objects");
   });
 
-  it("reduces the all-mode view to 57 nodes and 78 edges", () => {
-    expect(clustered.cards).toHaveLength(40);
-    expect(clustered.chips).toHaveLength(6);
-    expect(clustered.clusters).toHaveLength(11);
-    expect(clustered.hiddenNodeIds).toHaveLength(154);
-    expect(clustered.cards.length + clustered.chips.length + clustered.clusters.length).toBe(
-      57,
-    );
-    expect(clustered.edges).toHaveLength(78);
+  it("presents every reachable object as a card with direct edges", () => {
+    expect(presentation.cards).toHaveLength(all.nodes.length);
+    expect(presentation.edges).toHaveLength(merged.edges.length);
     expect(
-      clustered.clusters.find((item) => item.parentId === "I_PRODUCT")?.targetIds,
-    ).toHaveLength(72);
+      presentation.edges.every((item) => !item.id.startsWith("cluster-edge:")),
+    ).toBe(true);
+    // Association-only targets are first-class nodes now.
+    const associationTargets = new Set(
+      presentation.edges
+        .filter((item) => item.edgeClass === "association")
+        .map((item) => item.to),
+    );
+    expect(associationTargets.size).toBeGreaterThan(0);
+    expect(
+      [...associationTargets].every((id) =>
+        presentation.cards.some((card) => card.id === id),
+      ),
+    ).toBe(true);
   });
 
   it("keeps the firstLevel view at 17 nodes and 28 visible edges", () => {

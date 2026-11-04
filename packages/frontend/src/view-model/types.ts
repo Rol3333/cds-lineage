@@ -36,33 +36,6 @@ export interface MergedEdge extends ClassifiedEdge {
   joinTypes: string[];
   /** True only when every member is known to be unused in projections. */
   unused: boolean;
-  /** Number of targets represented by a cluster edge. */
-  targetCount?: number;
-  /** Set when this edge points at an association cluster. */
-  clusterId?: string;
-}
-
-/** A shared association-only target rendered as a compact chip. */
-export interface ChipNode {
-  id: string;
-  nodeId: string;
-  name: string;
-  kind: DependencyNode["kind"];
-  status: DependencyNode["status"];
-  depth: number;
-  parentIds: string[];
-}
-
-/** A group of association-only targets private to one parent. */
-export interface AssociationCluster {
-  id: string;
-  parentId: string;
-  targetIds: string[];
-  targets: ChipNode[];
-  columns: number;
-  rows: number;
-  width: number;
-  height: number;
 }
 
 export interface ClassifiedGraph {
@@ -79,21 +52,17 @@ export interface MergedGraph extends ClassifiedGraph {
 }
 
 /**
- * Presentation graph after clustering.
+ * Presentation graph handed to the layout.
  *
- * `cards` are backbone objects, `chips` are shared association-only targets,
- * and `clusters` are private association-only target groups. Clustered target
- * ids are listed in `hiddenNodeIds`; they remain available in the full graph
- * for the Details tab.
+ * Every visible object is a `card`; association targets are first-class nodes
+ * connected by direct association edges (Task 010 removed the separate
+ * association-list boxes/chips from the canvas).
  */
-export interface ClusteredGraph {
+export interface PresentationGraph {
   roots: string[];
   cards: DependencyNode[];
-  chips: ChipNode[];
-  clusters: AssociationCluster[];
   edges: MergedEdge[];
   backboneNodeIds: string[];
-  hiddenNodeIds: string[];
 }
 
 export interface PinPosition {
@@ -109,21 +78,11 @@ export interface ViewState {
   roots: readonly string[];
   /** Session-only manual node positions, keyed by node id. */
   pinned: Readonly<Record<string, PinPosition>>;
-  /** Association clusters collapsed to their header. */
-  collapsedClusters: ReadonlySet<string>;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   /** When set, the shortest root-to-node backbone path is highlighted. */
   traceNodeId?: string | null;
 }
-
-export const CHIP_WIDTH = 168;
-export const CHIP_HEIGHT = 28;
-export const CHIP_GAP = 6;
-export const CLUSTER_PADDING = 10;
-export const CLUSTER_HEADER_HEIGHT = 30;
-export const CLUSTER_HEADER_GAP = 6;
-export const CLUSTER_MAX_COLUMNS = 8;
 
 export function createDefaultViewState(graph: { rootId: string }): ViewState {
   return {
@@ -132,7 +91,6 @@ export function createDefaultViewState(graph: { rootId: string }): ViewState {
     removed: new Set<string>(),
     roots: [graph.rootId],
     pinned: {},
-    collapsedClusters: new Set<string>(),
     selectedNodeId: null,
     selectedEdgeId: null,
     traceNodeId: null,
@@ -146,7 +104,6 @@ export function createEmptyViewState(): ViewState {
     removed: new Set<string>(),
     roots: [],
     pinned: {},
-    collapsedClusters: new Set<string>(),
     selectedNodeId: null,
     selectedEdgeId: null,
     traceNodeId: null,

@@ -97,7 +97,7 @@ describe("buildFlow", () => {
     expect((await flow(withAssociation, { showAssociations: true })).edges).toHaveLength(2);
   });
 
-  it("clusters private association targets and keeps shared targets as chips", async () => {
+  it("renders association targets as first-class cards with direct edges", async () => {
     const associations: DependencyGraph = {
       rootId: "A",
       maxDepth: 3,
@@ -117,23 +117,15 @@ describe("buildFlow", () => {
     };
 
     const { nodes, edges } = await flow(associations);
-    const cluster = nodes.find((node) => node.id === "cluster:A");
-    const chip = nodes.find((node) => node.id === "chip:D");
-    expect(cluster?.type).toBe("cluster");
-    expect(chip?.type).toBe("chip");
-    expect(nodes.some((node) => node.id === "C")).toBe(false);
-    expect((cluster?.data as { cluster: { targetIds: string[] } }).cluster.targetIds).toEqual(["C"]);
+    // No cluster/chip pseudo-nodes remain on the canvas.
+    expect(nodes.some((node) => node.id.startsWith("cluster:"))).toBe(false);
+    expect(nodes.some((node) => node.id.startsWith("chip:"))).toBe(false);
+    // Every object is a card, including association-only targets.
+    expect(nodes.map((node) => node.id).sort()).toEqual(["A", "B", "C", "D"]);
+    expect(nodes.every((node) => node.type === "card")).toBe(true);
+    // Association relationships stay as direct edges.
     expect(edges).toHaveLength(4);
-    expect(edges.map((edge) => edge.target)).toEqual(
-      expect.arrayContaining(["B", "cluster:A", "chip:D"]),
-    );
-
-    const collapsed = await flow(associations, {
-      collapsedClusterIds: new Set(["cluster:A"]),
-    });
-    const collapsedCluster = collapsed.nodes.find((node) => node.id === "cluster:A");
-    expect(collapsedCluster?.height).toBeLessThan(cluster?.height ?? 0);
-    expect((collapsedCluster?.data as { collapsed: boolean }).collapsed).toBe(true);
+    expect(edges.map((edge) => edge.target).sort()).toEqual(["B", "C", "D", "D"]);
   });
 
   it("lays out a wide fan without overlapping cards", async () => {

@@ -12,7 +12,6 @@ import {
   resetView,
   restoreNodes,
   shortestBackbonePath,
-  toggleCluster,
 } from "./interactions";
 
 function state(overrides: Partial<ViewState> = {}): ViewState {
@@ -22,7 +21,6 @@ function state(overrides: Partial<ViewState> = {}): ViewState {
     removed: new Set<string>(),
     roots: ["A"],
     pinned: {},
-    collapsedClusters: new Set<string>(),
     ...overrides,
   };
 }
@@ -77,18 +75,10 @@ describe("view interactions", () => {
       ...pinned,
       expanded: new Set(["A"]),
       removed: new Set(["B"]),
-      collapsedClusters: new Set(["cluster:A"]),
     });
     expect(reset.expanded.size).toBe(0);
     expect(reset.removed.size).toBe(0);
-    expect(reset.collapsedClusters.size).toBe(0);
     expect(reset.pinned).toEqual({});
-  });
-
-  it("toggles cluster collapse", () => {
-    const collapsed = toggleCluster(state(), "cluster:A");
-    expect(collapsed.collapsedClusters.has("cluster:A")).toBe(true);
-    expect(toggleCluster(collapsed, "cluster:A").collapsedClusters.size).toBe(0);
   });
 
   it("computes upstream and downstream focus sets", () => {

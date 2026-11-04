@@ -370,9 +370,8 @@ function EdgeDetails({
   const unused =
     "unused" in edge ? edge.unused : relationship?.usedInProjection === false;
   const right = relationship?.right ?? (toNode ? { name: toNode.name } : undefined);
-  const targetLabel = "clusterId" in edge && edge.clusterId
-    ? `Associations (${"targetCount" in edge ? edge.targetCount ?? members.length : members.length})`
-    : undefined;
+  const targetLabel =
+    members.length > 1 ? `Associations (${members.length})` : undefined;
 
   return (
     <div className="details">

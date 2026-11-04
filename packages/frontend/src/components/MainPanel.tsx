@@ -41,7 +41,6 @@ export default function MainPanel({
   const hasViewChanges =
     viewState.expanded.size > 0 ||
     viewState.removed.size > 0 ||
-    viewState.collapsedClusters.size > 0 ||
     pinnedCount > 0;
 
   return (
@@ -93,7 +92,6 @@ export default function MainPanel({
             </span>
             <span>{viewState.expanded.size} expanded</span>
             <span>{viewState.removed.size} removed</span>
-            <span>{viewState.collapsedClusters.size} collapsed clusters</span>
             <span>{pinnedCount} pinned</span>
           </div>
           <div className="view-actions">

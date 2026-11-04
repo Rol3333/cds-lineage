@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_CACHE_MODE,
   DEFAULT_MAX_DEPTH,
@@ -19,7 +19,6 @@ import {
   resetView,
   restoreNodes,
   shortestBackbonePath,
-  toggleCluster,
   type AssociationMode,
   type MergedEdge,
   type TracePath,
@@ -31,7 +30,18 @@ import ErrorsPanel from "./components/ErrorsPanel";
 import GraphCanvas from "./components/GraphCanvas";
 import ContentPanel from "./components/ContentPanel";
 import MainPanel from "./components/MainPanel";
+import Splitter, {
+  DEFAULT_CONTENT_RATIO,
+  MAX_CONTENT_RATIO,
+  MIN_CONTENT_RATIO,
+} from "./components/Splitter";
 import { exportGraphHtml } from "./export-html";
+import {
+  buildExportedGraph,
+  downloadJson,
+  type ExportedGraph,
+} from "./export-json";
+import { exportInteractiveHtml } from "./export-interactive-html";
 
 type SidebarTab = "main" | "details" | "errors";
 
@@ -93,7 +103,9 @@ export default function App() {
   const [result, setResult] = useState<AnalyzeResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [reloading, setReloading] = useState(false);
-  const [exporting, setExporting] = useState<"all" | "graph" | null>(null);
+  const [exporting, setExporting] = useState<
+    "all" | "graph" | "json" | "interactive" | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
   const [viewState, setViewState] = useState<ViewState>(createEmptyViewState);
   const [lastRemoved, setLastRemoved] = useState<string | null>(null);
@@ -103,6 +115,17 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<SidebarTab>("main");
   const [viewEdges, setViewEdges] = useState<MergedEdge[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
+  const [contentRatio, setContentRatio] = useState<number>(() => {
+    const stored = Number(window.localStorage.getItem("cds-visualiser.content-ratio"));
+    return Number.isFinite(stored) && stored >= MIN_CONTENT_RATIO && stored <= MAX_CONTENT_RATIO
+      ? stored
+      : DEFAULT_CONTENT_RATIO;
+  });
+  const [contentCollapsed, setContentCollapsed] = useState(false);
+
+  useEffect(() => {
+    window.localStorage.setItem("cds-visualiser.content-ratio", String(contentRatio));
+  }, [contentRatio]);
 
   useEffect(() => {
     fetchHealth()
@@ -325,9 +348,17 @@ export default function App() {
     [],
   );
 
-  const handleToggleCluster = useCallback((clusterId: string) => {
-    setViewState((state) => toggleCluster(state, clusterId));
-  }, []);
+  // Latest laid-out node boxes, kept for the JSON/interactive-HTML exports.
+  const layoutBoxesRef = useRef<
+    Record<string, { x: number; y: number; width: number; height: number }>
+  >({});
+  const handleNodesLaidOut = useCallback(
+    (boxes: Record<string, { x: number; y: number; width: number; height: number }>) => {
+      layoutBoxesRef.current = boxes;
+    },
+    [],
+  );
+
 
   const handleTracePath = useCallback(
     (id: string) => {
@@ -376,6 +407,17 @@ export default function App() {
       : null;
   const contentObjectName =
     contentNode && contentNode.status !== "read-error" ? contentNode.id : null;
+
+  // The merged presentation edge for the selected association (if any), used
+  // by the inspector to show the association's details.
+  const selectedMergedEdge = useMemo(() => {
+    const id = viewState.selectedEdgeId;
+    if (!id) return null;
+    return (
+      viewEdges.find((edge) => edge.id === id || edge.memberIds.includes(id)) ??
+      null
+    );
+  }, [viewEdges, viewState.selectedEdgeId]);
 
   const tracePath = useMemo(() => {
     if (!result || !viewState.traceNodeId) return null;
@@ -434,6 +476,44 @@ export default function App() {
     }
   }, [result, reloading, loading, reloadableNames, analysisDepth]);
 
+  const buildExport = useCallback(async (): Promise<ExportedGraph | null> => {
+    if (!result) return null;
+    return buildExportedGraph({
+      result,
+      layout: layoutBoxesRef.current,
+      systemKey: health?.systemKey,
+      fixtureMode: health?.fixtureMode,
+    });
+  }, [result, health]);
+
+  const handleExportJson = useCallback(async () => {
+    if (!result || exporting) return;
+    setExporting("json");
+    setError(null);
+    try {
+      const data = await buildExport();
+      if (data) downloadJson(data, result.graph.rootId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(null);
+    }
+  }, [result, exporting, buildExport]);
+
+  const handleExportInteractiveHtml = useCallback(async () => {
+    if (!result || exporting) return;
+    setExporting("interactive");
+    setError(null);
+    try {
+      const data = await buildExport();
+      if (data) exportInteractiveHtml(data, result.graph.rootId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(null);
+    }
+  }, [result, exporting, buildExport]);
+
   const handleSaveHtml = useCallback(
     async (mode: "all" | "graph") => {
       if (!result || !hasGraph || exporting) return;
@@ -480,11 +560,37 @@ export default function App() {
         <button
           type="button"
           className="secondary"
+          onClick={handleExportInteractiveHtml}
+          disabled={!hasGraph || exporting !== null}
+          title={
+            hasGraph
+              ? "Export a self-contained interactive HTML graph (SVG, pan/zoom, inspector, embedded JSON)"
+              : "Run an analysis first"
+          }
+        >
+          {exporting === "interactive" ? "Exporting…" : "Export HTML"}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={handleExportJson}
+          disabled={!hasGraph || exporting !== null}
+          title={
+            hasGraph
+              ? "Download the graph data as JSON (schema-versioned, includes sources and layout)"
+              : "Run an analysis first"
+          }
+        >
+          {exporting === "json" ? "Exporting…" : "JSON"}
+        </button>
+        <button
+          type="button"
+          className="secondary"
           onClick={() => handleSaveHtml("graph")}
           disabled={!hasGraph || exporting !== null}
           title={
             hasGraph
-              ? "Save the graph image only as a self-contained HTML file"
+              ? "Save the graph image only as a self-contained HTML file (PNG fallback)"
               : "Run an analysis first"
           }
         >
@@ -569,7 +675,16 @@ export default function App() {
           </div>
         </aside>
 
-        <div className="main-split">
+        <div
+          className="main-split"
+          style={
+            {
+              "--content-flex": contentCollapsed
+                ? "0 0 0px"
+                : `0 0 ${Math.round(contentRatio * 10000) / 100}%`,
+            } as React.CSSProperties
+          }
+        >
           <main className="canvas">
             {!hasGraph && !loading && (
               <div className="empty-state">
@@ -596,12 +711,37 @@ export default function App() {
                 onClearSelection={handleClearSelection}
                 onViewEdges={setViewEdges}
                 onPinNode={handlePinNode}
-                onToggleCluster={handleToggleCluster}
+                onNodesLaidOut={handleNodesLaidOut}
               />
             )}
           </main>
 
-          <ContentPanel objectName={contentObjectName} />
+          {!contentCollapsed && (
+            <Splitter
+              ratio={contentRatio}
+              onRatioChange={setContentRatio}
+              onReset={() => setContentRatio(DEFAULT_CONTENT_RATIO)}
+            />
+          )}
+          <ContentPanel
+            objectName={contentObjectName}
+            node={contentNode}
+            graph={result?.graph ?? null}
+            selectedEdge={selectedMergedEdge}
+            onSelectNode={handleSelectNode}
+            onSelectEdge={handleSelectEdge}
+            onCollapse={() => setContentCollapsed(true)}
+          />
+          {contentCollapsed && (
+            <button
+              type="button"
+              className="content-restore"
+              title="Restore the inspector panel"
+              onClick={() => setContentCollapsed(false)}
+            >
+              ◀ Inspector
+            </button>
+          )}
         </div>
       </div>
     </div>

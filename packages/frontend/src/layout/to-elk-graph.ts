@@ -1,16 +1,10 @@
 import type { ElkExtendedEdge, ElkNode, ElkPort } from "elkjs/lib/elk-api";
 import type { DependencyNode } from "@cds-visualiser/shared";
-import type { ClusteredGraph, MergedEdge } from "../view-model";
-import {
-  CHIP_HEIGHT,
-  CHIP_WIDTH,
-  CLUSTER_HEADER_HEIGHT,
-  CLUSTER_PADDING,
-} from "../view-model";
+import type { MergedEdge, PresentationGraph } from "../view-model";
 import { CARD_WIDTH, estimateCardHeight } from "./measure";
 
 export type ElkLayoutVariant = "all-edges" | "backbone-edges";
-export type VisualNodeKind = "card" | "chip" | "cluster";
+export type VisualNodeKind = "card";
 export type LayoutDirection = "RIGHT" | "DOWN";
 
 export interface ElkGraphBuildOptions {
@@ -18,7 +12,6 @@ export interface ElkGraphBuildOptions {
   direction?: LayoutDirection;
   /** Measured card heights from a previous render, keyed by node id. */
   cardHeights?: ReadonlyMap<string, number>;
-  collapsedClusterIds?: ReadonlySet<string>;
 }
 
 export interface EdgePorts {
@@ -85,44 +78,37 @@ function port(
 function includeEdge(
   edge: MergedEdge,
   variant: ElkLayoutVariant,
-  targetVisualId: string,
 ): boolean {
   if (variant === "all-edges") return true;
-  if (edge.edgeClass === "dataflow" || edge.clusterId) return true;
-  // Association edges to shared chips are needed to place the chips. Only
-  // association edges between backbone cards are deferred to the custom curve
-  // layer in the spike variant.
-  return targetVisualId.startsWith("chip:");
+  // The backbone variant defers association edges to the custom curve layer.
+  return edge.edgeClass === "dataflow";
 }
 
 /**
- * Convert the clustered presentation graph into an ELK flat graph.
+ * Convert the presentation graph into an ELK flat graph.
  *
- * Nodes are sorted by id, and every included edge receives a deterministic
- * source/target port. The returned maps let the caller map ELK positions and
- * edge sections back to React Flow without re-deriving ids.
+ * Every visible object is a card node. Nodes are sorted by id, and every
+ * included edge receives a deterministic source/target port. The returned
+ * maps let the caller map ELK positions and edge sections back to React Flow
+ * without re-deriving ids.
  */
 export function buildElkGraph(
-  clustered: ClusteredGraph,
+  presentation: PresentationGraph,
   options: ElkGraphBuildOptions = {},
 ): ElkGraphBuild {
   const variant = options.variant ?? "all-edges";
   const direction = options.direction ?? "RIGHT";
-  const roots = new Set(clustered.roots);
-  const chipByNodeId = new Map(
-    clustered.chips.map((chip) => [chip.nodeId, chip.id]),
-  );
-  const visualId = (id: string) => chipByNodeId.get(id) ?? id;
+  const roots = new Set(presentation.roots);
 
   const nodes = new Map<string, ElkNode>();
   const nodeKind = new Map<string, VisualNodeKind>();
   const incomingNodes = new Set(
-    clustered.edges
+    presentation.edges
       .filter((edge) => edge.from !== edge.to)
       .map((edge) => edge.to),
   );
 
-  for (const card of clustered.cards) {
+  for (const card of presentation.cards) {
     nodes.set(card.id, {
       id: card.id,
       width: CARD_WIDTH,
@@ -136,38 +122,15 @@ export function buildElkGraph(
     nodeKind.set(card.id, "card");
   }
 
-  for (const chip of clustered.chips) {
-    nodes.set(chip.id, {
-      id: chip.id,
-      width: CHIP_WIDTH,
-      height: CHIP_HEIGHT,
-      layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
-    });
-    nodeKind.set(chip.id, "chip");
-  }
-
-  for (const cluster of clustered.clusters) {
-    const collapsed = options.collapsedClusterIds?.has(cluster.id) ?? false;
-    nodes.set(cluster.id, {
-      id: cluster.id,
-      width: cluster.width,
-      height: collapsed
-        ? CLUSTER_PADDING * 2 + CLUSTER_HEADER_HEIGHT
-        : cluster.height,
-      layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
-    });
-    nodeKind.set(cluster.id, "cluster");
-  }
-
   const nodeIds = new Set(nodes.keys());
   const included: { edge: MergedEdge; from: string; to: string }[] = [];
   const excludedEdges: MergedEdge[] = [];
 
-  for (const edge of [...clustered.edges].sort((a, b) => a.id.localeCompare(b.id))) {
-    const from = visualId(edge.from);
-    const to = visualId(edge.to);
+  for (const edge of [...presentation.edges].sort((a, b) => a.id.localeCompare(b.id))) {
+    const from = edge.from;
+    const to = edge.to;
     if (!nodeIds.has(from) || !nodeIds.has(to)) continue;
-    if (includeEdge(edge, variant, to)) included.push({ edge, from, to });
+    if (includeEdge(edge, variant)) included.push({ edge, from, to });
     else excludedEdges.push(edge);
   }
 
@@ -205,16 +168,18 @@ export function buildElkGraph(
     ];
   }
 
-  return {
-    graph: {
-      id: "__root",
-      layoutOptions: {
-        ...DEFAULT_ELK_LAYOUT_OPTIONS,
-        "elk.direction": direction,
-      },
-      children: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
-      edges: elkEdges.sort((a, b) => a.id.localeCompare(b.id)),
+  const graph: ElkNode = {
+    id: "__root",
+    layoutOptions: {
+      ...DEFAULT_ELK_LAYOUT_OPTIONS,
+      "elk.direction": direction,
     },
+    children: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id!)),
+    edges: elkEdges.sort((a, b) => a.id.localeCompare(b.id)),
+  };
+
+  return {
+    graph,
     nodeKind,
     includedEdgeIds: new Set(included.map(({ edge }) => edge.id)),
     excludedEdges,

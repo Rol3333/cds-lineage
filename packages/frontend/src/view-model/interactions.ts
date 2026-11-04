@@ -104,17 +104,9 @@ export function resetView(state: ViewState): ViewState {
     ...state,
     expanded: new Set<string>(),
     removed: new Set<string>(),
-    collapsedClusters: new Set<string>(),
     pinned: {},
     traceNodeId: null,
   };
-}
-
-export function toggleCluster(state: ViewState, clusterId: string): ViewState {
-  const collapsedClusters = new Set(state.collapsedClusters);
-  if (collapsedClusters.has(clusterId)) collapsedClusters.delete(clusterId);
-  else collapsedClusters.add(clusterId);
-  return { ...state, collapsedClusters };
 }
 
 export function pinNode(

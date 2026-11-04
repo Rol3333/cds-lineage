@@ -3,8 +3,8 @@ import type { Edge, Node } from "@xyflow/react";
 import type { ElkNode } from "elkjs/lib/elk-api";
 import {
   classifyGraph,
-  clusterPrivate,
   filterGraph,
+  flattenGraph,
   isAssociationEdge,
   mergeParallel,
   type AssociationMode,
@@ -29,7 +29,6 @@ export interface BuildFlowOptions {
   expanded?: ReadonlySet<string>;
   removed?: ReadonlySet<string>;
   roots?: readonly string[];
-  collapsedClusterIds?: ReadonlySet<string>;
   pinnedPositions?: Readonly<Record<string, { x: number; y: number }>>;
   /** Measured card heights from a previous render. */
   cardHeights?: ReadonlyMap<string, number>;
@@ -70,25 +69,22 @@ export async function buildFlow(
     removed: options.removed ?? new Set<string>(),
     roots: options.roots ?? [graph.rootId],
     pinned: {},
-    collapsedClusters: options.collapsedClusterIds ?? new Set<string>(),
   });
-  const clustered = clusterPrivate(mergeParallel(filtered));
+  const presentation = flattenGraph(mergeParallel(filtered));
 
-  const build = buildElkGraph(clustered, {
+  const build = buildElkGraph(presentation, {
     variant: "all-edges",
     cardHeights: options.cardHeights,
-    collapsedClusterIds: options.collapsedClusterIds,
   });
   const laid = await (options.layout ?? layoutWithWorker)(build.graph);
-  const flow = toReactFlow(clustered, build, laid, {
+  const flow = toReactFlow(presentation, build, laid, {
     selectedNodeId: options.selectedNodeId,
     selectedEdgeId: options.selectedEdgeId,
-    collapsedClusterIds: options.collapsedClusterIds,
     pinnedPositions: options.pinnedPositions,
   });
 
   return {
     ...flow,
-    viewEdges: clustered.edges,
+    viewEdges: presentation.edges,
   };
 }
