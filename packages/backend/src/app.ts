@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
-import type { AnalyzeRequest, CacheMode } from "@cds-visualiser/shared";
+import type { AnalyzeRequest, CacheMode, ObjectSource } from "@cds-visualiser/shared";
 import {
   DEFAULT_CONCURRENCY,
   DEFAULT_MAX_DEPTH,
@@ -37,6 +37,12 @@ export interface AppDeps {
   parseLogger?: Logger;
   slowParseMs?: number;
   slowAnalysisMs?: number;
+  /**
+   * Reads one object's stored source from the local repository. Returns null
+   * when the object is not cached (or was cached metadata-only). Supplied in
+   * real ADT mode so the UI content panel can show stored CDS sources.
+   */
+  sourceReader?: (name: string) => Promise<ObjectSource | null>;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -140,6 +146,58 @@ export function createApp(deps: AppDeps): Express {
         err,
         status: 500,
         rootObject: name,
+      });
+      res.status(500).json({
+        error: {
+          code: "internal-error",
+          message: err instanceof Error ? err.message : String(err),
+        },
+      });
+    }
+  });
+
+  app.get("/api/source", async (req: Request, res: Response) => {
+    const name = typeof req.query.name === "string" ? req.query.name.trim() : "";
+    if (!name) {
+      res.status(400).json({
+        error: { code: "invalid-name", message: "Query parameter 'name' is required." },
+      });
+      return;
+    }
+
+    const validation = validate(name);
+    if (!validation.ok) {
+      res.status(400).json({
+        error: { code: validation.error?.errorCode ?? "invalid-name", message: validation.error?.message ?? "Invalid object name." },
+      });
+      return;
+    }
+
+    if (!deps.sourceReader) {
+      res.status(404).json({
+        error: { code: "not-in-cache", message: "Source retrieval is unavailable in this backend mode." },
+      });
+      return;
+    }
+
+    try {
+      const source = await deps.sourceReader(name);
+      if (!source) {
+        res.status(404).json({
+          error: {
+            code: "not-in-cache",
+            message: `No stored source for ${name} in the local repository.`,
+          },
+        });
+        return;
+      }
+      res.json(source);
+    } catch (err) {
+      logger?.error("Source read failed", {
+        event: "http.error",
+        err,
+        status: 500,
+        object: name,
       });
       res.status(500).json({
         error: {

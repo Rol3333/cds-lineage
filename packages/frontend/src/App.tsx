@@ -29,6 +29,7 @@ import { analyzeCds, fetchHealth, type Health } from "./api";
 import DetailsPanel from "./components/DetailsPanel";
 import ErrorsPanel from "./components/ErrorsPanel";
 import GraphCanvas from "./components/GraphCanvas";
+import ContentPanel from "./components/ContentPanel";
 import MainPanel from "./components/MainPanel";
 import { exportGraphHtml } from "./export-html";
 
@@ -364,6 +365,17 @@ export default function App() {
   const issueCount = result?.graph.diagnostics?.length ?? 0;
   const activeCacheMode = result?.cache?.mode ?? health?.cacheMode;
 
+  // Content window target: the selected node, or — when only an association
+  // edge is selected — the association's target object.
+  const contentNodeId =
+    viewState.selectedNodeId ?? (selectedEdge ? selectedEdge.to : null);
+  const contentNode =
+    result && contentNodeId
+      ? result.graph.nodes.find((node) => node.id === contentNodeId) ?? null
+      : null;
+  const contentObjectName =
+    contentNode && contentNode.status !== "read-error" ? contentNode.id : null;
+
   const tracePath = useMemo(() => {
     if (!result || !viewState.traceNodeId) return null;
     return traceFromRoots(result.graph, viewState.roots, viewState.traceNodeId);
@@ -480,36 +492,40 @@ export default function App() {
           </div>
         </aside>
 
-        <main className="canvas">
-          {!hasGraph && !loading && (
-            <div className="empty-state">
-              <div>
-                <p style={{ fontSize: 18, marginBottom: 4 }}>No graph yet</p>
-                <p style={{ margin: 0 }}>
-                  Enter a CDS entity name and run an analysis to see its dependencies.
-                </p>
+        <div className="main-split">
+          <main className="canvas">
+            {!hasGraph && !loading && (
+              <div className="empty-state">
+                <div>
+                  <p style={{ fontSize: 18, marginBottom: 4 }}>No graph yet</p>
+                  <p style={{ margin: 0 }}>
+                    Enter a CDS entity name and run an analysis to see its dependencies.
+                  </p>
+                </div>
               </div>
-            </div>
-          )}
-          {loading && hasGraph === false && (
-            <div className="empty-state">
-              <div>Analysing…</div>
-            </div>
-          )}
-          {hasGraph && result && (
-            <GraphCanvas
-              graph={result.graph}
-              viewState={viewState}
-              tracePath={tracePath}
-              onSelectNode={handleSelectNode}
-              onSelectEdge={handleSelectEdge}
-              onClearSelection={handleClearSelection}
-              onViewEdges={setViewEdges}
-              onPinNode={handlePinNode}
-              onToggleCluster={handleToggleCluster}
-            />
-          )}
-        </main>
+            )}
+            {loading && hasGraph === false && (
+              <div className="empty-state">
+                <div>Analysing…</div>
+              </div>
+            )}
+            {hasGraph && result && (
+              <GraphCanvas
+                graph={result.graph}
+                viewState={viewState}
+                tracePath={tracePath}
+                onSelectNode={handleSelectNode}
+                onSelectEdge={handleSelectEdge}
+                onClearSelection={handleClearSelection}
+                onViewEdges={setViewEdges}
+                onPinNode={handlePinNode}
+                onToggleCluster={handleToggleCluster}
+              />
+            )}
+          </main>
+
+          <ContentPanel objectName={contentObjectName} />
+        </div>
       </div>
     </div>
   );

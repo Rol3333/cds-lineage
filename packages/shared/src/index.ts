@@ -79,6 +79,24 @@ export type CacheMode = "cache-first" | "cache-only" | "refresh";
  */
 export type SourceFormat = "asddls" | "table" | "structure" | "view-metadata";
 
+/** Response of `GET /api/source?name=…` — one cached object's stored source. */
+export interface ObjectSource {
+  name: string;
+  canonicalName: string;
+  /** Confirmed ADT type, e.g. `DDLS`, `TABL`, `VIEW`. */
+  objectType?: string;
+  /** ADT subtype, e.g. `DF`, `DT`, `DS`, `DV`. */
+  objectSubtype?: string;
+  packageName?: string;
+  sourceFormat: SourceFormat;
+  sourceBytes: number;
+  /** Full stored source text. */
+  source: string;
+  /** ISO timestamp of when the copy was retrieved from SAP. */
+  retrievedAt?: string;
+}
+
+
 /** One repository-search candidate for a requested object name. */
 export interface RepositoryCandidate {
   name: string;

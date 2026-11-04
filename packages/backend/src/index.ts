@@ -1,4 +1,4 @@
-import type { CacheMode } from "@cds-visualiser/shared";
+import type { CacheMode, ObjectSource } from "@cds-visualiser/shared";
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { AdtObjectProvider } from "./adt/adt-resolver.js";
@@ -31,6 +31,8 @@ if (logging.fallbackReason) {
 async function buildProvider(): Promise<{
   provider: ObjectProvider;
   providerForMode?: (mode: CacheMode) => ObjectProvider;
+  /** Serves one object's stored source from the local repository. */
+  sourceReader?: (name: string) => Promise<ObjectSource | null>;
   fixtureMode: boolean;
 }> {
   if (config.fixtureDir) {
@@ -61,14 +63,33 @@ async function buildProvider(): Promise<{
       logger: logging.app,
     });
 
+  const sourceReader = async (name: string): Promise<ObjectSource | null> => {
+    const cached = await repository.getObject(name);
+    // Objects cached metadata-only (e.g. DDIC view metadata failures) have no
+    // readable source artifact; report them as absent so the UI can explain.
+    if (!cached || cached.source === undefined) return null;
+    return {
+      name: cached.metadata.object.name,
+      canonicalName: cached.metadata.object.canonicalName,
+      objectType: cached.metadata.object.type,
+      objectSubtype: cached.metadata.object.subtype,
+      packageName: cached.metadata.object.packageName,
+      sourceFormat: cached.metadata.source.format,
+      sourceBytes: cached.metadata.source.bytes,
+      source: cached.source,
+      retrievedAt: cached.metadata.retrieval.retrievedAt,
+    };
+  };
+
   return {
     provider: providerForMode(config.cacheMode),
     providerForMode,
+    sourceReader,
     fixtureMode: false,
   };
 }
 
-const { provider, providerForMode, fixtureMode } = await buildProvider().catch(async (err: unknown) => {
+const { provider, providerForMode, sourceReader, fixtureMode } = await buildProvider().catch(async (err: unknown) => {
   log.fatal("Backend startup failed", { event: "app.startup.failed", err });
   await closeLogging();
   process.exit(1);
@@ -77,6 +98,7 @@ const { provider, providerForMode, fixtureMode } = await buildProvider().catch(a
 const app = createApp({
   provider,
   providerForMode,
+  sourceReader,
   fixtureMode,
   cacheMode: fixtureMode ? undefined : config.cacheMode,
   systemKey: fixtureMode ? undefined : config.system.key,
