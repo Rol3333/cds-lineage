@@ -1,6 +1,7 @@
 import type { AnalyzeResult, DependencyGraph } from "@cds-visualiser/shared";
 import { fetchObjectSource } from "./api";
 import { peekCachedSource } from "./components/ContentPanel";
+import { DEFAULT_LAYOUT_DIRECTION, type LayoutDirection } from "./layout/to-elk-graph";
 
 export interface ExportedNodeBox {
   x: number;
@@ -14,13 +15,16 @@ export interface ExportedNodeBox {
  * separate from the semantic graph (`graph`) so the format can evolve.
  */
 export interface ExportedGraph {
-  schemaVersion: 1;
+  /** v2 adds `layoutDirection`; v1 payloads are read as `RIGHT`. */
+  schemaVersion: 2;
   kind: "cds-visualiser-graph";
   exportedAt: string;
   systemKey?: string;
   fixtureMode?: boolean;
   cache?: AnalyzeResult["cache"];
   graph: DependencyGraph;
+  /** Orientation of the `layout` boxes below. */
+  layoutDirection: LayoutDirection;
   /** Laid-out node boxes, keyed by node id (matches the on-screen layout). */
   layout: Record<string, ExportedNodeBox>;
   /** Stored CDS source per canonical object name, where available. */
@@ -30,6 +34,8 @@ export interface ExportedGraph {
 export interface BuildExportOptions {
   result: AnalyzeResult;
   layout: Record<string, ExportedNodeBox>;
+  /** Must describe the same completed layout as `layout`. */
+  direction?: LayoutDirection;
   systemKey?: string;
   fixtureMode?: boolean;
   /** Fetch sources that are not already loaded in the inspector cache. */
@@ -40,7 +46,7 @@ export interface BuildExportOptions {
 export async function buildExportedGraph(
   options: BuildExportOptions,
 ): Promise<ExportedGraph> {
-  const { result, layout, systemKey, fixtureMode, includeSources = true } = options;
+  const { result, layout, direction = DEFAULT_LAYOUT_DIRECTION, systemKey, fixtureMode, includeSources = true } = options;
 
   const sources: Record<string, string> = {};
   const missing: string[] = [];
@@ -67,16 +73,24 @@ export async function buildExportedGraph(
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "cds-visualiser-graph",
     exportedAt: new Date().toISOString(),
     ...(systemKey ? { systemKey } : {}),
     ...(fixtureMode ? { fixtureMode: true } : {}),
     ...(result.cache ? { cache: result.cache } : {}),
     graph: result.graph,
+    layoutDirection: direction,
     layout,
     sources,
   };
+}
+
+/** Read the orientation of an export payload; v1 (no field) was always RIGHT. */
+export function exportedLayoutDirection(payload: {
+  layoutDirection?: unknown;
+}): LayoutDirection {
+  return payload.layoutDirection === "DOWN" ? "DOWN" : DEFAULT_LAYOUT_DIRECTION;
 }
 
 /** Serialize with safe JSON escaping (no `</script>` or U+2028/2029 breakouts). */

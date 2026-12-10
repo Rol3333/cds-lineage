@@ -79,6 +79,7 @@ export function renderInteractiveHtml(data: ExportedGraph): string {
   <header>
     <h1>${escapeHtml(data.graph.rootId)}</h1>
     <span class="badge">max depth ${data.graph.maxDepth}</span>
+    <span class="badge">${data.layoutDirection === "DOWN" ? "top to bottom" : "left to right"}</span>
     ${data.systemKey ? `<span class="badge">${escapeHtml(data.systemKey)}</span>` : ""}
     ${data.fixtureMode ? '<span class="badge fixture">Fixture mode (no SAP)</span>' : ""}
     <span class="badge">${data.graph.nodes.length} objects · ${data.graph.edges.length} relationships</span>
@@ -136,6 +137,7 @@ const VIEWER_JS = String.raw`
   var data = JSON.parse(document.getElementById("export-data").textContent);
   var graph = data.graph;
   var layout = data.layout || {};
+  var vertical = data.layoutDirection === "DOWN";
   var nodesById = {};
   for (var i = 0; i < graph.nodes.length; i++) nodesById[graph.nodes[i].id] = graph.nodes[i];
 
@@ -204,10 +206,18 @@ const VIEWER_JS = String.raw`
     var edge = graph.edges[e];
     var from = layout[edge.from], to = layout[edge.to];
     if (!from || !to) continue;
-    var sx = from.x + from.width, sy = from.y + from.height / 2;
-    var tx = to.x, ty = to.y + to.height / 2;
-    var midX = (sx + tx) / 2;
-    var d = "M " + sx + " " + sy + " C " + midX + " " + sy + ", " + midX + " " + ty + ", " + tx + " " + ty;
+    var sx, sy, tx, ty, d;
+    if (vertical) {
+      sx = from.x + from.width / 2; sy = from.y + from.height;
+      tx = to.x + to.width / 2; ty = to.y;
+      var midY = (sy + ty) / 2;
+      d = "M " + sx + " " + sy + " C " + sx + " " + midY + ", " + tx + " " + midY + ", " + tx + " " + ty;
+    } else {
+      sx = from.x + from.width; sy = from.y + from.height / 2;
+      tx = to.x; ty = to.y + to.height / 2;
+      var midX = (sx + tx) / 2;
+      d = "M " + sx + " " + sy + " C " + midX + " " + sy + ", " + midX + " " + ty + ", " + tx + " " + ty;
+    }
     var style = edgeStyle(edge);
     var visible = el("path", {
       d: d, fill: "none", stroke: style.stroke, "stroke-width": 1.4,

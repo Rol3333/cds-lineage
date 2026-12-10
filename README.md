@@ -6,9 +6,11 @@ and their underlying DDIC objects.
 The user enters a CDS entity or DDIC object name. The backend **resolves the
 object through SAP repository search**, reads it with the matching typed ADT
 reader, parses CDS DDL with [`@abapify/acds`](https://www.npmjs.com/package/@abapify/acds),
-walks `FROM`/`JOIN`/set-operation sources up to a hard-capped depth of **4**, and
-renders the dependency graph top-to-bottom (the requested object at the top,
-dependencies below).
+walks `FROM`/`JOIN`/set-operation sources up to a hard-capped depth of **4**,
+and renders the dependency graph. The default layout is left-to-right (the
+requested object on the left, dependencies to the right); the **Main** panel's
+**Vertical layout (top to bottom)** checkbox switches it to top-to-bottom. This
+only changes visual placement — an edge still means `from` depends on `to`.
 
 Retrieved objects are cached in a local, filesystem-based repository, so repeat
 analyses do not hit SAP. The cache can be inspected, rebuilt, or used fully
@@ -137,6 +139,17 @@ npm run repo:rebuild
 ```
 
 Set `CDS_REPO_ROOT` to point at a different repository first if needed.
+
+### Graph layout
+
+The graph is laid out left-to-right by default. In the **Main** panel, the
+**Vertical layout (top to bottom)** checkbox switches it to a top-to-bottom
+layout (root at the top, source tables at the bottom). The preference is saved
+in `localStorage` under `cds-visualiser.layout-direction` and only accepts
+`RIGHT` or `DOWN`. Switching orientation re-runs the frontend layout only — it
+never calls the backend or repeats the SAP analysis — and keeps the current
+selection, pins, expanded/removed nodes and roots. All exports (JSON,
+interactive HTML, Save graph/Save all) use the same orientation as the screen.
 
 ## Configuration
 
@@ -274,9 +287,9 @@ The backend has 99 tests covering source extraction, the collector (depth cap,
 dedup, cycles, partial failure, object limits), search-first resolution and
 typed-reader dispatch, the filesystem repository (atomic writes, index rebuild,
 stale detection, safe paths, cross-system isolation), caching modes, UTF-16/UTF-8
-decoding, structured logging, and name validation. The frontend has 2 tests for
-the top-to-bottom layout mapping. A live-SAP smoke test is intentionally
-separate:
+decoding, structured logging, and name validation. The frontend covers the
+layout pipeline (both orientations, pins, ports), export payloads and the
+interactive HTML viewer. A live-SAP smoke test is intentionally separate:
 
 ```powershell
 Invoke-RestMethod -Uri http://localhost:8787/api/analyze -Method Post `

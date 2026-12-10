@@ -36,6 +36,11 @@ import Splitter, {
   MIN_CONTENT_RATIO,
 } from "./components/Splitter";
 import { exportGraphHtml } from "./export-html";
+import type { LayoutDirection } from "./layout/to-elk-graph";
+import {
+  LAYOUT_DIRECTION_STORAGE_KEY,
+  readLayoutDirection,
+} from "./layout/layout-preference";
 import {
   buildExportedGraph,
   downloadJson,
@@ -122,6 +127,16 @@ export default function App() {
       : DEFAULT_CONTENT_RATIO;
   });
   const [contentCollapsed, setContentCollapsed] = useState(false);
+  // Visual orientation only. Strict validation keeps arbitrary values out.
+  const [layoutDirection, setLayoutDirection] = useState<LayoutDirection>(() =>
+    readLayoutDirection(window.localStorage.getItem(LAYOUT_DIRECTION_STORAGE_KEY)),
+  );
+  // Direction of the last completed ELK layout, used for export consistency.
+  const completedDirectionRef = useRef<LayoutDirection>(layoutDirection);
+
+  useEffect(() => {
+    window.localStorage.setItem(LAYOUT_DIRECTION_STORAGE_KEY, layoutDirection);
+  }, [layoutDirection]);
 
   useEffect(() => {
     window.localStorage.setItem("cds-visualiser.content-ratio", String(contentRatio));
@@ -476,11 +491,24 @@ export default function App() {
     }
   }, [result, reloading, loading, reloadableNames, analysisDepth]);
 
+  const handleLayoutApplied = useCallback((direction: LayoutDirection) => {
+    completedDirectionRef.current = direction;
+  }, []);
+
+  const handleLayoutError = useCallback((direction: LayoutDirection) => {
+    // Do not leave the checkbox claiming an orientation that is not displayed.
+    if (direction !== completedDirectionRef.current) {
+      setLayoutDirection(completedDirectionRef.current);
+    }
+  }, []);
+
   const buildExport = useCallback(async (): Promise<ExportedGraph | null> => {
     if (!result) return null;
     return buildExportedGraph({
       result,
       layout: layoutBoxesRef.current,
+      // Direction and node boxes both come from the same completed layout.
+      direction: completedDirectionRef.current,
       systemKey: health?.systemKey,
       fixtureMode: health?.fixtureMode,
     });
@@ -531,6 +559,7 @@ export default function App() {
           graph: result.graph,
           element,
           viewState,
+          direction: completedDirectionRef.current,
           systemKey: health?.systemKey,
           fixtureMode: health?.fixtureMode,
           mode: mode === "graph" ? "graph-only" : "all",
@@ -646,6 +675,8 @@ export default function App() {
                 viewMessage={viewMessage}
                 lastRemoved={lastRemoved}
                 onModeChange={handleModeChange}
+                direction={layoutDirection}
+                onDirectionChange={setLayoutDirection}
                 onRestoreRemoved={handleRestoreRemoved}
                 onResetView={handleResetView}
                 onRelayoutAll={handleRelayoutAll}
@@ -705,6 +736,7 @@ export default function App() {
               <GraphCanvas
                 graph={result.graph}
                 viewState={viewState}
+                direction={layoutDirection}
                 tracePath={tracePath}
                 onSelectNode={handleSelectNode}
                 onSelectEdge={handleSelectEdge}
@@ -712,6 +744,8 @@ export default function App() {
                 onViewEdges={setViewEdges}
                 onPinNode={handlePinNode}
                 onNodesLaidOut={handleNodesLaidOut}
+                onLayoutApplied={handleLayoutApplied}
+                onLayoutError={handleLayoutError}
               />
             )}
           </main>

@@ -4,11 +4,14 @@ import type { DependencyNode } from "@cds-visualiser/shared";
 import type { MergedEdge, PresentationGraph } from "../view-model";
 import { joinTypeLabel, relationshipKindLabel } from "../format";
 import type { ElkGraphBuild } from "./to-elk-graph";
+import { DEFAULT_LAYOUT_DIRECTION, type LayoutDirection } from "./to-elk-graph";
+
+export type PortSide = "left" | "right" | "top" | "bottom";
 
 export interface PortSpec {
   id: string;
-  side: "left" | "right";
-  /** Percentage from the top edge of the node. */
+  side: PortSide;
+  /** Percentage along the card edge: from the top (left/right) or left (top/bottom). */
   offset: number;
 }
 
@@ -49,6 +52,8 @@ export interface ToReactFlowOptions {
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   pinnedPositions?: Readonly<Record<string, { x: number; y: number }>>;
+  /** Must be the same effective direction used to create the ELK ports. */
+  direction?: LayoutDirection;
 }
 
 function matchesEdgeId(edge: MergedEdge, id: string | null | undefined): boolean {
@@ -146,13 +151,31 @@ interface NodeBox {
  * we redraw the affected edges from the pinned node to its neighbour so the
  * graph does not keep a stale ELK path.
  */
-function pinnedEdgePath(source: NodeBox, target: NodeBox): {
+function pinnedEdgePath(
+  source: NodeBox,
+  target: NodeBox,
+  direction: LayoutDirection,
+): {
   path: string;
   labelX: number;
   labelY: number;
   badgeX: number;
   badgeY: number;
 } {
+  if (direction === "DOWN") {
+    const sx = source.x + source.width / 2;
+    const sy = source.y + source.height;
+    const tx = target.x + target.width / 2;
+    const ty = target.y;
+    const midY = (sy + ty) / 2;
+    return {
+      path: `M ${sx} ${sy} C ${sx} ${midY}, ${tx} ${midY}, ${tx} ${ty}`,
+      labelX: (sx + tx) / 2,
+      labelY: midY,
+      badgeX: tx,
+      badgeY: ty - 24,
+    };
+  }
   const sx = source.x + source.width;
   const sy = source.y + source.height / 2;
   const tx = target.x;
@@ -222,6 +245,9 @@ export function toReactFlow(
 ): { nodes: Node[]; edges: Edge[] } {
   const laidById = new Map((laid.children ?? []).map((node) => [node.id, node]));
   const cardById = new Map(presentation.cards.map((card) => [card.id, card]));
+  const direction = options.direction ?? DEFAULT_LAYOUT_DIRECTION;
+  const sourceSide: PortSide = direction === "DOWN" ? "bottom" : "right";
+  const targetSide: PortSide = direction === "DOWN" ? "top" : "left";
 
   const outgoing = new Map<string, string[]>();
   const incoming = new Map<string, string[]>();
@@ -252,8 +278,8 @@ export function toReactFlow(
     if (kind !== "card") continue;
     const card = cardById.get(id);
     if (!card) continue;
-    const sourcePorts = portSpecs(outgoing.get(id) ?? [], "right");
-    const targetPorts = portSpecs(incoming.get(id) ?? [], "left");
+    const sourcePorts = portSpecs(outgoing.get(id) ?? [], sourceSide);
+    const targetPorts = portSpecs(incoming.get(id) ?? [], targetSide);
     const data: CardFlowData = {
       ...card,
       nodeKind: "card",
@@ -297,7 +323,7 @@ export function toReactFlow(
         Boolean(options.pinnedPositions?.[edge.to]);
       const pathInfo =
         pinned && sourceBox && targetBox
-          ? pinnedEdgePath(sourceBox, targetBox)
+          ? pinnedEdgePath(sourceBox, targetBox, direction)
           : pathAndLabel(sections);
       const selected = matchesEdgeId(edge, options.selectedEdgeId);
       const stroke = edgeStroke(edge, selected);

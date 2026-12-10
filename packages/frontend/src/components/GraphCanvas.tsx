@@ -9,7 +9,8 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import type { DependencyGraph } from "@cds-visualiser/shared";
-import { buildFlow, type BuildFlowResult } from "../graph-layout";
+import { buildFlow, type BuildFlowResult, type LayoutDirection } from "../graph-layout";
+import { DEFAULT_LAYOUT_DIRECTION } from "../layout/to-elk-graph";
 import {
   focusGraph,
   type MergedEdge,
@@ -32,6 +33,7 @@ const MAX_MEASURED_RELAYOUTS = 2;
 interface GraphCanvasProps {
   graph: DependencyGraph;
   viewState: ViewState;
+  direction?: LayoutDirection;
   tracePath?: TracePath | null;
   onSelectNode: (id: string) => void;
   onSelectEdge: (id: string) => void;
@@ -42,6 +44,10 @@ interface GraphCanvasProps {
   onNodesLaidOut?: (
     boxes: Record<string, { x: number; y: number; width: number; height: number }>,
   ) => void;
+  /** Reports which direction the last successful layout used. */
+  onLayoutApplied?: (direction: LayoutDirection) => void;
+  /** Reports a failed layout so the owner can restore the displayed direction. */
+  onLayoutError?: (direction: LayoutDirection) => void;
 }
 
 function edgeMatchesSet(
@@ -55,6 +61,7 @@ function edgeMatchesSet(
 export default function GraphCanvas({
   graph,
   viewState,
+  direction = DEFAULT_LAYOUT_DIRECTION,
   tracePath,
   onSelectNode,
   onSelectEdge,
@@ -62,6 +69,8 @@ export default function GraphCanvas({
   onViewEdges,
   onPinNode,
   onNodesLaidOut,
+  onLayoutApplied,
+  onLayoutError,
 }: GraphCanvasProps) {
   const [base, setBase] = useState<BuildFlowResult>({
     nodes: [],
@@ -98,6 +107,7 @@ export default function GraphCanvas({
       setLayoutError(null);
       try {
         const result = await buildFlow(graph, {
+          direction,
           associationMode,
           expanded,
           removed,
@@ -108,19 +118,24 @@ export default function GraphCanvas({
         if (request !== requestId.current) return;
         setBase(result);
         onViewEdges?.(result.viewEdges);
+        onLayoutApplied?.(direction);
       } catch (error) {
         if (request !== requestId.current) return;
         setLayoutError(
           error instanceof Error ? error.message : "Layout failed.",
         );
+        onLayoutError?.(direction);
       } finally {
         if (request === requestId.current) setLoading(false);
       }
     },
     [
       associationMode,
+      direction,
       expanded,
       graph,
+      onLayoutApplied,
+      onLayoutError,
       onViewEdges,
       pinned,
       removed,
@@ -153,7 +168,7 @@ export default function GraphCanvas({
 
   useEffect(() => {
     hasFitted.current = false;
-  }, [graph.maxDepth, graph.rootId]);
+  }, [graph.maxDepth, graph.rootId, direction]);
 
   useEffect(() => {
     if (!flowInstance || base.nodes.length === 0) return;

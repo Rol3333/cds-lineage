@@ -10,7 +10,7 @@ import {
   type AssociationMode,
   type MergedEdge,
 } from "./view-model";
-import { buildElkGraph } from "./layout/to-elk-graph";
+import { buildElkGraph, DEFAULT_LAYOUT_DIRECTION, type LayoutDirection } from "./layout/to-elk-graph";
 import { layoutWithWorker } from "./layout/elk-worker-client";
 import {
   toReactFlow,
@@ -20,8 +20,11 @@ import {
 
 export type FlowNodeData = CardFlowData;
 export type { PortSpec };
+export type { LayoutDirection };
 
 export interface BuildFlowOptions {
+  /** Visual orientation only; graph edges and semantics are unchanged. */
+  direction?: LayoutDirection;
   showAssociations?: boolean;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
@@ -72,8 +75,10 @@ export async function buildFlow(
   });
   const presentation = flattenGraph(mergeParallel(filtered));
 
+  const direction = options.direction ?? DEFAULT_LAYOUT_DIRECTION;
   const build = buildElkGraph(presentation, {
     variant: "all-edges",
+    direction,
     cardHeights: options.cardHeights,
   });
   const laid = await (options.layout ?? layoutWithWorker)(build.graph);
@@ -81,6 +86,7 @@ export async function buildFlow(
     selectedNodeId: options.selectedNodeId,
     selectedEdgeId: options.selectedEdgeId,
     pinnedPositions: options.pinnedPositions,
+    direction,
   });
 
   return {

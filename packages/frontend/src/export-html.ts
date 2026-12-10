@@ -3,6 +3,7 @@ import { getViewportForBounds, type Node } from "@xyflow/react";
 import type { DependencyEdge, DependencyGraph, DependencyNode } from "@cds-visualiser/shared";
 import { joinTypeLabel, KIND_LABEL, relationshipKindLabel, STATUS_LABEL } from "./format";
 import { buildFlow } from "./graph-layout";
+import type { LayoutDirection } from "./layout/to-elk-graph";
 import type { ViewState } from "./view-model";
 
 export interface ExportHtmlOptions {
@@ -13,6 +14,8 @@ export interface ExportHtmlOptions {
   showAssociations?: boolean;
   systemKey?: string;
   fixtureMode?: boolean;
+  /** Orientation of the layout used for bounds/PNG snapshot calculation. */
+  direction?: LayoutDirection;
   /**
    * "all" (default) exports the graph image plus the objects, relationships,
    * and diagnostics inventory. "graph-only" exports just the graph image.
@@ -26,9 +29,9 @@ export interface ExportHtmlOptions {
  * of nodes, relationships, and diagnostics.
  */
 export async function exportGraphHtml(options: ExportHtmlOptions): Promise<string> {
-  const { graph, element, viewState, showAssociations, systemKey, fixtureMode, mode = "all" } =
+  const { graph, element, viewState, showAssociations, systemKey, fixtureMode, direction, mode = "all" } =
     options;
-  const image = await captureGraph(element, graph, viewState, showAssociations);
+  const image = await captureGraph(element, graph, viewState, showAssociations, direction);
   const html = renderHtml(graph, image, systemKey, fixtureMode, mode);
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -73,17 +76,19 @@ async function captureGraph(
   graph: DependencyGraph,
   viewState?: ViewState,
   showAssociations?: boolean,
+  direction?: LayoutDirection,
 ): Promise<string> {
   const viewport = element.querySelector(".react-flow__viewport") as HTMLElement | null;
   const flow = viewState
     ? await buildFlow(graph, {
+        direction,
         associationMode: viewState.associationMode,
         expanded: viewState.expanded,
         removed: viewState.removed,
         roots: viewState.roots,
         pinnedPositions: viewState.pinned,
       })
-    : await buildFlow(graph, { showAssociations: showAssociations ?? true });
+    : await buildFlow(graph, { showAssociations: showAssociations ?? true, direction });
   const nodes = flow.nodes;
 
   if (viewport && nodes.length > 0) {

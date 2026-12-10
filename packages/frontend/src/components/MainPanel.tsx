@@ -1,5 +1,6 @@
 import type { AnalyzeResult, CacheMode } from "@cds-visualiser/shared";
 import type { AssociationMode, ViewState } from "../view-model";
+import type { LayoutDirection } from "../layout/to-elk-graph";
 import Controls from "./Controls";
 
 interface MainPanelProps {
@@ -9,6 +10,8 @@ interface MainPanelProps {
   viewMessage: string | null;
   lastRemoved: string | null;
   onModeChange: (mode: AssociationMode) => void;
+  direction: LayoutDirection;
+  onDirectionChange: (direction: LayoutDirection) => void;
   onRestoreRemoved: () => void;
   onResetView: () => void;
   onRelayoutAll: () => void;
@@ -25,6 +28,8 @@ export default function MainPanel({
   viewMessage,
   lastRemoved,
   onModeChange,
+  direction,
+  onDirectionChange,
   onRestoreRemoved,
   onResetView,
   onRelayoutAll,
@@ -49,6 +54,8 @@ export default function MainPanel({
         loading={loading}
         associationMode={viewState.associationMode}
         onModeChange={onModeChange}
+        direction={direction}
+        onDirectionChange={onDirectionChange}
         onAnalyze={onAnalyze}
         onReloadMetadata={onReloadMetadata}
         reloading={reloading}

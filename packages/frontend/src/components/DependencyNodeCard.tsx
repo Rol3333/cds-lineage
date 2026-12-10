@@ -1,7 +1,21 @@
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { isErrorStatus, isWarnStatus, KIND_LABEL, STATUS_LABEL } from "../format";
 import type { FlowNodeData } from "../graph-layout";
+import type { PortSide } from "../layout/to-react-flow";
+
+function handlePosition(side: PortSide): Position {
+  if (side === "top") return Position.Top;
+  if (side === "bottom") return Position.Bottom;
+  return side === "left" ? Position.Left : Position.Right;
+}
+
+/** Horizontal edges distribute handles by `top`; vertical edges by `left`. */
+function handleStyle(side: PortSide, offset: number): CSSProperties {
+  return side === "top" || side === "bottom"
+    ? { left: `${offset}%` }
+    : { top: `${offset}%` };
+}
 
 function DependencyNodeCard({ data, selected }: NodeProps) {
   const node = data as unknown as FlowNodeData;
@@ -35,9 +49,9 @@ function DependencyNodeCard({ data, selected }: NodeProps) {
           key={port.id}
           id={port.id}
           type="target"
-          position={Position.Left}
+          position={handlePosition(port.side)}
           isConnectable={false}
-          style={{ top: `${port.offset}%` }}
+          style={handleStyle(port.side, port.offset)}
         />
       ))}
 
@@ -73,9 +87,9 @@ function DependencyNodeCard({ data, selected }: NodeProps) {
           key={port.id}
           id={port.id}
           type="source"
-          position={Position.Right}
+          position={handlePosition(port.side)}
           isConnectable={false}
-          style={{ top: `${port.offset}%` }}
+          style={handleStyle(port.side, port.offset)}
         />
       ))}
     </div>

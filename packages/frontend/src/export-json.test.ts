@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnalyzeResult } from "@cds-visualiser/shared";
-import { buildExportedGraph, serializeExport, type ExportedGraph } from "./export-json";
+import { buildExportedGraph, exportedLayoutDirection, serializeExport, type ExportedGraph } from "./export-json";
 import { renderInteractiveHtml } from "./export-interactive-html";
 
 function makeResult(): AnalyzeResult {
@@ -70,9 +70,10 @@ function makeResult(): AnalyzeResult {
 
 function makeExport(): ExportedGraph {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "cds-visualiser-graph",
     exportedAt: "2026-11-04T12:00:00.000Z",
+    layoutDirection: "RIGHT",
     systemKey: "DS4-100",
     graph: makeResult().graph,
     layout: {
@@ -93,11 +94,34 @@ describe("buildExportedGraph", () => {
       systemKey: "DS4-100",
       includeSources: false,
     });
-    expect(data.schemaVersion).toBe(1);
+    expect(data.schemaVersion).toBe(2);
     expect(data.kind).toBe("cds-visualiser-graph");
     expect(data.graph.nodes).toHaveLength(2);
     expect(data.layout.ZTEST).toBeDefined();
     expect(data.systemKey).toBe("DS4-100");
+    expect(data.layoutDirection).toBe("RIGHT");
+  });
+
+  it("records the completed layout direction alongside matching boxes", async () => {
+    const layout = { ZTEST: { x: 0, y: 0, width: 240, height: 90 } };
+    const vertical = await buildExportedGraph({
+      result: makeResult(),
+      layout,
+      direction: "DOWN",
+      includeSources: false,
+    });
+    expect(vertical.schemaVersion).toBe(2);
+    expect(vertical.layoutDirection).toBe("DOWN");
+    expect(vertical.layout).toEqual(layout);
+  });
+});
+
+describe("exportedLayoutDirection", () => {
+  it("defaults to RIGHT for legacy v1 payloads and invalid values", () => {
+    expect(exportedLayoutDirection({})).toBe("RIGHT");
+    expect(exportedLayoutDirection({ layoutDirection: "DOWN" })).toBe("DOWN");
+    expect(exportedLayoutDirection({ layoutDirection: "RIGHT" })).toBe("RIGHT");
+    expect(exportedLayoutDirection({ layoutDirection: "diagonal" })).toBe("RIGHT");
   });
 });
 
@@ -134,6 +158,16 @@ describe("renderInteractiveHtml", () => {
       remote.every((url) => url.startsWith("http://www.w3.org/")),
     ).toBe(true);
     expect(html).not.toMatch(/\ssrc=/);
+  });
+
+  it("embeds the direction and vertical edge geometry for DOWN", () => {
+    const data = makeExport();
+    data.layoutDirection = "DOWN";
+    const html = renderInteractiveHtml(data);
+    expect(html).toContain("top to bottom");
+    expect(html).toContain('"layoutDirection":"DOWN"');
+    expect(html).toContain("var vertical = data.layoutDirection === \"DOWN\"");
+    expect(html).toContain("var midY = (sy + ty) / 2");
   });
 
   it("escapes the header title", () => {

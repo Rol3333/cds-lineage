@@ -5,10 +5,14 @@ import {
   type CacheMode,
 } from "@cds-visualiser/shared";
 import type { AssociationMode } from "../view-model";
+import type { LayoutDirection } from "../layout/to-elk-graph";
 
 interface ControlsProps {
   loading: boolean;
   associationMode: AssociationMode;
+  /** Current visual orientation; unchecked = RIGHT, checked = DOWN. */
+  direction: LayoutDirection;
+  onDirectionChange: (direction: LayoutDirection) => void;
   onModeChange: (mode: AssociationMode) => void;
   onAnalyze: (name: string, maxDepth: number, cacheMode: CacheMode) => void;
   /** Re-check the local repository for the objects in the current view. */
@@ -45,6 +49,8 @@ const SOURCE_MODES: ReadonlyArray<{ mode: CacheMode; label: string; help: string
 export default function Controls({
   loading,
   associationMode,
+  direction,
+  onDirectionChange,
   onModeChange,
   onAnalyze,
   onReloadMetadata,
@@ -83,6 +89,21 @@ export default function Controls({
           ))}
         </select>
       </label>
+      <fieldset className="graph-layout" disabled={loading}>
+        <legend>Graph layout</legend>
+        <label className="checkbox-row" htmlFor="layout-direction-vertical">
+          <input
+            id="layout-direction-vertical"
+            type="checkbox"
+            checked={direction === "DOWN"}
+            disabled={loading}
+            onChange={(event) =>
+              onDirectionChange(event.target.checked ? "DOWN" : "RIGHT")
+            }
+          />
+          <span>Vertical layout (top to bottom)</span>
+        </label>
+      </fieldset>
       <fieldset className="source-mode" disabled={loading}>
         <legend>Source selection</legend>
         <div className="source-options">
@@ -150,9 +171,10 @@ export default function Controls({
       </button>
       <p className="hint">
         Resolves objects through SAP repository search, reads the typed source, and renders the
-        dependency graph left-to-right. Results are cached locally; depth is capped at 4. Root is
-        on the left and source tables end on the right. Relationship labels appear on hover or
-        selection.
+        dependency graph {direction === "DOWN" ? "top-to-bottom (root at the top, tables at the bottom)" : "left-to-right (root on the left, tables on the right)"}.
+        Changing the layout checkbox only re-arranges the current graph; it does not run a new SAP
+        analysis. Results are cached locally; depth is capped at 4. Relationship labels appear on
+        hover or selection.
       </p>
     </form>
   );

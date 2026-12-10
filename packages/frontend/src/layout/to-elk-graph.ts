@@ -5,7 +5,25 @@ import { CARD_WIDTH, estimateCardHeight } from "./measure";
 
 export type ElkLayoutVariant = "all-edges" | "backbone-edges";
 export type VisualNodeKind = "card";
+/** Visual orientation only; graph semantics and edge direction never change. */
 export type LayoutDirection = "RIGHT" | "DOWN";
+export type ElkPortSide = "EAST" | "WEST" | "NORTH" | "SOUTH";
+
+/** Single source of truth for the runtime default used by every layout path. */
+export const DEFAULT_LAYOUT_DIRECTION: LayoutDirection = "RIGHT";
+
+/**
+ * Port sides for an edge in a given direction. Sources leave the card towards
+ * the dependency flow, targets receive from the opposite side.
+ */
+export function elkPortSides(direction: LayoutDirection): {
+  source: ElkPortSide;
+  target: ElkPortSide;
+} {
+  return direction === "DOWN"
+    ? { source: "SOUTH", target: "NORTH" }
+    : { source: "EAST", target: "WEST" };
+}
 
 export interface ElkGraphBuildOptions {
   variant?: ElkLayoutVariant;
@@ -61,7 +79,7 @@ function cardLayoutOptions(
 
 function port(
   id: string,
-  side: "EAST" | "WEST",
+  side: ElkPortSide,
   index: number,
 ): ElkPort {
   return {
@@ -97,7 +115,8 @@ export function buildElkGraph(
   options: ElkGraphBuildOptions = {},
 ): ElkGraphBuild {
   const variant = options.variant ?? "all-edges";
-  const direction = options.direction ?? "RIGHT";
+  const direction = options.direction ?? DEFAULT_LAYOUT_DIRECTION;
+  const sides = elkPortSides(direction);
   const roots = new Set(presentation.roots);
 
   const nodes = new Map<string, ElkNode>();
@@ -163,8 +182,8 @@ export function buildElkGraph(
     const outs = [...(outgoing.get(id) ?? [])].sort();
     const ins = [...(incoming.get(id) ?? [])].sort();
     node.ports = [
-      ...outs.map((_, index) => port(`${id}:out:${index}`, "EAST", index)),
-      ...ins.map((_, index) => port(`${id}:in:${index}`, "WEST", index)),
+      ...outs.map((_, index) => port(`${id}:out:${index}`, sides.source, index)),
+      ...ins.map((_, index) => port(`${id}:in:${index}`, sides.target, index)),
     ];
   }
 
